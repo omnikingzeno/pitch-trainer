@@ -5,7 +5,7 @@ const unvoiced = (rms: number) => ({ clarity: 0.3, rms, frequencyHz: 0 });
 const voiced = (rms: number, frequencyHz = 220, clarity = 0.97) => ({ clarity, rms, frequencyHz });
 
 describe('NoiseFloorTracker (count-based)', () => {
-  it('averages only the last N = 250 unvoiced frames', () => {
+  it('uses only the last N = 250 unvoiced frames', () => {
     const t = new NoiseFloorTracker();
     for (let i = 0; i < 250; i++) t.update(unvoiced(0.1));
     for (let i = 0; i < 250; i++) t.update(unvoiced(0.002));
@@ -26,6 +26,18 @@ describe('NoiseFloorTracker (count-based)', () => {
     for (let i = 0; i < 100; i++) t.update(unvoiced(0.003));
     for (let i = 0; i < 100; i++) t.update(unvoiced(0.3), true); // piano decay tail
     expect(t.noiseFloorRms).toBeCloseTo(0.003, 9);
+  });
+
+  it('loud consonant / breath frames between phrases do not lift the floor above the voice', () => {
+    // Real singing (Vocadito): most low-clarity frames are consonants and note
+    // edges ~20× louder than the room. A mean floor rose above the voice itself.
+    const t = new NoiseFloorTracker();
+    for (let i = 0; i < 250; i++) t.update(unvoiced(i % 3 === 0 ? 7e-4 : 0.03));
+    expect(t.noiseFloorRms).toBeCloseTo(7e-4, 9);
+    expect(t.gateOn).toBeLessThan(0.025 * 0.7); // a quiet 0.025-RMS voice still enters and remains
+    const mean = new NoiseFloorTracker(250, DEFAULT_MIN_FLOOR, null);
+    for (let i = 0; i < 250; i++) mean.update(unvoiced(i % 3 === 0 ? 7e-4 : 0.03));
+    expect(mean.gateOn).toBeGreaterThan(0.025);
   });
 
   it('gateOn = max(floor × 2.5, minFloor)', () => {

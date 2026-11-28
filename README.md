@@ -34,8 +34,19 @@ reference with a half-duplex mic lock, a headphone drone, and a strict instantan
 bursts, grace dropouts, step lag, hop switching; hum and drone rejection; playback lock), plus Playwright: bundled
 worklet smoke test, sample decoding, Ear Training round, and Hold the Note and Debug Capture with a fake microphone.
 
-**Still to do in Phase 1a:** the real-voice regression suite (Vocadito). **Phase 1b:** PWA/offline, saved progress,
-Note-in-Key and Chord Quality.
+**Real-voice regression** (`tests/realVoiceRegression.test.ts`): the full pipeline runs on all 40
+[Vocadito](https://doi.org/10.5281/zenodo.5578807) solo-singing clips (13.6 min, 7 languages, many recorded on phone and
+laptop mics) and is scored frame by frame against the hand-corrected f0. Measured when it was added:
+
+| Output | MACE | within ±10¢ | ±20¢ | ±50¢ | Octave errors | Voicing recall | False voicing |
+| ------ | ---- | ----------- | ---- | ---- | ------------- | -------------- | ------------- |
+| Detector (gated estimates) | 6.2¢ | 66.8% | 85.7% | 96.8% | 0.69% | 90.5% | 6.5% |
+| Needle (smoothed display) | 6.8¢ | 62.9% | 81.7% | 93.1% | 0.49% | 97.7% | — |
+
+The needle's false-voicing figure is not asserted: it bridges gaps under 200 ms on purpose. The annotations
+themselves are expected to jitter by 3–5¢, so MACE near 6¢ is close to that floor.
+
+**Phase 1b:** PWA/offline, saved progress, Note-in-Key and Chord Quality.
 
 ## Deviations from the v6 plan
 
@@ -46,6 +57,7 @@ Note-in-Key and Chord Quality.
 | No lower lag limit in MPM | Lags beyond half the window ignored | A real laptop capture produced bogus 11–14 Hz readings from room noise. |
 | pitchy `findPitch()` | pitchy `Autocorrelator` + in-house zero-allocation peak picking | `findPitch()` allocates on every call. |
 | pitchy is 0BSD | pitchy 4.1.0 is MIT | Per its published `LICENSE`. |
+| Noise floor = mean of the last 250 unvoiced frames | **25th percentile** of the same 250 frames | On real singing most low-clarity frames are consonants, breaths and note edges, often 20× louder than the room. The mean lifted the gate above the voice: Vocadito voicing recall was 77% overall and 12% on the worst clip; with the 25th percentile it is 90.5% and 73%, with pitch accuracy unchanged. |
 | Piano samples 220–380 KB | Salamander samples trimmed to 2.5 s: 225 KB | Full-length files were 843 KB; intervals never need longer tails. |
 
 ## Getting started
@@ -56,6 +68,7 @@ Requires Node 22+.
 npm install
 npm run dev          # http://localhost:5173/  (Debug Capture at /debug/)
 npm test             # Vitest: DSP accuracy, filters, math, capture format
+npm run fetch:vocadito  # optional: 58.5 MB real-voice dataset for the regression suite (git-ignored)
 npm run typecheck
 npm run build        # static build in dist/, base path /pitch-trainer/
 npx playwright install chromium webkit

@@ -25,7 +25,16 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Unit & synthetic accuracy tests (Vitest)
+      - name: Cache Vocadito dataset
+        uses: actions/cache@v4
+        with:
+          path: tests/fixtures/vocadito
+          key: vocadito-dea40fd18f14d899643c4ba221b33a46
+
+      - name: Fetch Vocadito real-voice dataset (58.5 MB, CC BY 4.0)
+        run: npm run fetch:vocadito
+
+      - name: Unit, synthetic accuracy & real-voice regression tests (Vitest)
         run: npm test
 
       - name: Production build (Pages base path)

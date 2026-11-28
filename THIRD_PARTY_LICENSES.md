@@ -28,6 +28,32 @@
 
 ## Test fixtures
 
-None yet. Planned: a curated subset of the Vocadito solo-singing dataset
-(CC BY 4.0; verify the license and record the attribution here when vendoring) plus CC0 clips donated via the Debug
-Capture page (`"license": "CC0-1.0"` in the clip's JSON metadata).
+### Vocadito (downloaded on demand, not committed)
+
+`npm run fetch:vocadito` downloads the dataset from Zenodo, verifies its MD5 and extracts the audio, f0 and note
+annotations into `tests/fixtures/vocadito/` (git-ignored). It is used only by
+`tests/realVoiceRegression.test.ts` and is never shipped in the app.
+
+- **Title:** vocadito: A dataset of solo vocals with f0, note, and lyric Annotations
+- **Authors:** Rachel Bittner, Katherine Pasalo, Juan José Bosch, Gabriel Meseguer Brocal, David Rubinstein (2021)
+- **License:** [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
+- **Source:** Zenodo, https://doi.org/10.5281/zenodo.5578807 (`vocadito.zip`, MD5 `dea40fd18f14d899643c4ba221b33a46`)
+- **Paper:** arXiv:2110.05580
+- **Changes made:** none; macOS resource-fork files and the lyrics are not extracted.
+
+```bibtex
+@dataset{bittner_2021_5578807,
+  author    = {Bittner, Rachel and Pasalo, Katherine and Bosch, Juan José and Meseguer Brocal, Gabriel and Rubinstein, David},
+  title     = {vocadito: A dataset of solo vocals with f0, note, and lyric Annotations},
+  month     = oct,
+  year      = 2021,
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.5578807},
+  url       = {https://doi.org/10.5281/zenodo.5578807}
+}
+```
+
+### Debug Capture donations
+
+None yet. CC0 clips donated via the Debug Capture page (`"license": "CC0-1.0"` in the clip's JSON metadata) will be
+added to `tests/fixtures/vocals/`.

@@ -12,6 +12,8 @@ export const DEFAULT_NOISE_CAPACITY = 250;
 /** Conservative starting floor; finalized from Milestone 0 debug captures. */
 export const DEFAULT_MIN_FLOOR = 0.001;
 export const GATE_ON_MULTIPLIER = 2.5;
+/** Quantile of the unvoiced-frame buffer used as the noise floor (see NoiseFloorTracker). */
+export const NOISE_FLOOR_QUANTILE = 0.25;
 
 export const VOICED_ENTER_CLARITY = 0.9;
 export const VOICED_REMAIN_CLARITY = 0.8;
@@ -24,15 +26,22 @@ export const VOICED_MAX_HZ = midiToHz(VOICE_RANGE_HIGH_MIDI + 0.5);
 export class NoiseFloorTracker {
   readonly capacity: number;
   readonly minFloor: number;
+  /** Quantile of the buffer used as the floor; null = arithmetic mean. */
+  readonly quantile: number | null;
   private readonly values: Float64Array;
+  private readonly sorted: Float64Array;
   private count = 0;
   private next = 0;
   private sum = 0;
+  private cached = 0;
+  private dirty = true;
 
-  constructor(capacity = DEFAULT_NOISE_CAPACITY, minFloor = DEFAULT_MIN_FLOOR) {
+  constructor(capacity = DEFAULT_NOISE_CAPACITY, minFloor = DEFAULT_MIN_FLOOR, quantile: number | null = NOISE_FLOOR_QUANTILE) {
     this.capacity = capacity;
     this.minFloor = minFloor;
+    this.quantile = quantile;
     this.values = new Float64Array(capacity);
+    this.sorted = new Float64Array(capacity);
   }
 
   /**
@@ -47,6 +56,7 @@ export class NoiseFloorTracker {
     this.values[this.next] = frame.rms;
     this.sum += frame.rms;
     this.next = (this.next + 1) % this.capacity;
+    this.dirty = true;
   }
 
   /** Fold a known non-voice level (e.g. confirmed mains hum) into the floor. */
@@ -58,9 +68,24 @@ export class NoiseFloorTracker {
     return this.count;
   }
 
-  /** Mean RMS of the last N unvoiced frames (0 before any are seen). */
+  /**
+   * Noise floor of the last N unvoiced frames (0 before any are seen).
+   *
+   * A low quantile rather than the mean: in real singing most low-clarity
+   * frames are consonants, breaths and note edges that are far louder than
+   * the room, and a mean lets them lift the floor above the voice itself.
+   */
   get noiseFloorRms(): number {
-    return this.count > 0 ? Math.max(0, this.sum / this.count) : 0;
+    if (this.count === 0) return 0;
+    if (this.quantile === null) return Math.max(0, this.sum / this.count);
+    if (this.dirty) {
+      const s = this.sorted.subarray(0, this.count);
+      s.set(this.values.subarray(0, this.count));
+      s.sort();
+      this.cached = s[Math.round(this.quantile * (this.count - 1))];
+      this.dirty = false;
+    }
+    return this.cached;
   }
 
   /** Enter-voiced RMS threshold: max(noiseFloor × 2.5, minFloor). */
@@ -72,6 +97,7 @@ export class NoiseFloorTracker {
     this.count = 0;
     this.next = 0;
     this.sum = 0;
+    this.dirty = true;
   }
 }
 

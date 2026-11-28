@@ -11,3 +11,6 @@ blob-report/
 .idea/
 .env
 .env.*
+
+# Downloaded test datasets (npm run fetch:vocadito)
+tests/fixtures/vocadito/
