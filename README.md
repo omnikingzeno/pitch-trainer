@@ -7,21 +7,35 @@ servers, no accounts, no uploads.
 See [the architecture & development plan](open_source_pitch_trainer_development_plan_architecture_v6.md) for the full
 design.
 
-## Status: Milestone 0 (Debug Capture & bundled worklet)
+## Status: Phase 1a (core playable app)
 
-| Piece | File | State |
-| ----- | ---- | ----- |
-| DF2T Butterworth biquads (2nd & cascaded 4th order) | `src/audio/biquad.ts` | ✅ |
-| Zero-allocation McLeod Pitch Method (pitchy `Autocorrelator`) | `src/audio/mpm.ts` | ✅ |
-| `DspCore`: pre-filter clip/flat-top, 35 Hz HPF, 3 kHz LPF, ring buffer, RMS, MPM, HFP diagnostic tap | `src/audio/dspCore.ts` | ✅ |
-| Vite-bundled `AudioWorkletProcessor` (`?worker&url`, audio-clock timestamps) | `src/audio/pitchWorklet.ts` | ✅ |
-| Mic lifecycle, honest settings inspection, iOS `audioSession`, frame-start lock math | `src/audio/micSession.ts` | ✅ |
-| Count-based noise floor + range-checked hysteresis gate | `src/audio/noiseTracker.ts` | ✅ (hum & drone guards: next) |
-| Debug Capture: 5 s float32 WAV + JSON telemetry, opt-in CC0 donation | `src/audio/debugCapture.ts`, `/debug/` | ✅ |
-| Vitest synthetic suite, Playwright worklet smoke test, CI & Pages deploy | `tests/`, `.github/workflows/` | ✅ |
+**Ear Training** (`#/ear`): interval identification (m2–P8; ascending, descending, harmonic or mixed) on a
+self-hosted Salamander grand piano, with per-interval accuracy for the session.
 
-Next up (Phase 1a core): piano samples + `audioPlayer.ts`, hum/drone stationarity guards, `pitchTracker.ts`
-(octave guard, 1.5 Hz vibrato filter with 400 ms settle), `PitchMeter`, Mode 2, and Mode 1 intervals.
+**Hold the Note** (`#/hold`): sing a target note (E1–C7) and hold it. The color-blind-accessible meter shows
+needle position, ▲/●/▼ and a cent value. You also get Beginner/Standard/Pro tolerance, any-octave scoring, a piano
+reference with a half-duplex mic lock, a headphone drone, and a strict instantaneous mode.
+
+| Piece | File |
+| ----- | ---- |
+| DSP core (clip/flat-top detector, 35 Hz HPF, 3 kHz LPF, zero-allocation MPM) shared by worklet & tests | `src/audio/dspCore.ts`, `mpm.ts`, `biquad.ts` |
+| Vite-bundled AudioWorklet with audio-clock timestamps | `src/audio/pitchWorklet.ts` |
+| Mic lifecycle, settings inspection, iOS `audioSession`, frame-start playback lock | `src/audio/micSession.ts` |
+| Noise floor, hysteresis gate, mains-hum & octave-folded drone-bleed guards | `src/audio/noiseTracker.ts` |
+| Octave-jump guard, grace period, 400 ms settle + 170 ms seed, 1.5 Hz vibrato filter | `src/audio/pitchTracker.ts` |
+| Tolerance tiers, octave folding, hold timer with retroactive credit | `src/audio/scoringEngine.ts` |
+| Per-frame pipeline (lock → noise → gate → guards → tracker) | `src/audio/pitchPipeline.ts` |
+| Piano (smplr, local samples) + additive drone | `src/audio/audioPlayer.ts` |
+| rAF tuning meter (zero React renders per frame) | `src/components/PitchMeter.tsx` |
+| Modes | `src/modes/EarQuiz.tsx`, `src/modes/PitchHold.tsx` |
+| Debug Capture (Milestone 0) | `/debug/` |
+
+**Tests:** about 120 Vitest tests (E1–C7 accuracy sweep; 5/6/7 Hz vibrato seeding across six phases; clicks, octave
+bursts, grace dropouts, step lag, hop switching; hum and drone rejection; playback lock), plus Playwright: bundled
+worklet smoke test, sample decoding, Ear Training round, and Hold the Note and Debug Capture with a fake microphone.
+
+**Still to do in Phase 1a:** the real-voice regression suite (Vocadito). **Phase 1b:** PWA/offline, saved progress,
+Note-in-Key and Chord Quality.
 
 ## Deviations from the v6 plan
 
@@ -32,6 +46,7 @@ Next up (Phase 1a core): piano samples + `audioPlayer.ts`, hum/drone stationarit
 | No lower lag limit in MPM | Lags beyond half the window ignored | A real laptop capture produced bogus 11–14 Hz readings from room noise. |
 | pitchy `findPitch()` | pitchy `Autocorrelator` + in-house zero-allocation peak picking | `findPitch()` allocates on every call. |
 | pitchy is 0BSD | pitchy 4.1.0 is MIT | Per its published `LICENSE`. |
+| Piano samples 220–380 KB | Salamander samples trimmed to 2.5 s: 225 KB | Full-length files were 843 KB; intervals never need longer tails. |
 
 ## Getting started
 

@@ -132,6 +132,8 @@ export function isFrameLocked(frame: Pick<DspFrame, 'timestampMs' | 'windowMs'>,
 
 export interface MicSessionStartOptions {
   deviceId?: string;
+  /** Use this (shared) context instead of creating one; it is not closed on stop. */
+  context?: AudioContext;
   hopSize?: HopSize;
   diagnosticTap?: boolean;
 }
@@ -169,6 +171,7 @@ export interface MicSessionEvents {
  */
 export class MicSession {
   private context: AudioContext | null = null;
+  private ownsContext = false;
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private pitch: PitchNode | null = null;
@@ -185,6 +188,11 @@ export class MicSession {
     this.events = events;
   }
 
+  /** The audio clock the worklet timestamps refer to. */
+  get audioContext(): AudioContext | null {
+    return this.context;
+  }
+
   get isRunning(): boolean {
     return this.context !== null;
   }
@@ -199,7 +207,8 @@ export class MicSession {
 
     const stream = await navigator.mediaDevices.getUserMedia(buildMicConstraints(options.deviceId));
     try {
-      const context = new AudioContext({ latencyHint: 'interactive' });
+      const context = options.context ?? new AudioContext({ latencyHint: 'interactive' });
+      this.ownsContext = !options.context;
       await context.resume();
       const pitch = await createPitchNode(context, {
         hopSize: options.hopSize ?? 512,
@@ -282,7 +291,7 @@ export class MicSession {
     this.pitch?.disconnect();
     this.source?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
-    void this.context.close().catch(() => undefined);
+    if (this.ownsContext) void this.context.close().catch(() => undefined);
     this.context = null;
     this.stream = null;
     this.source = null;

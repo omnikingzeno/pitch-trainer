@@ -17,7 +17,9 @@
   "dependencies": {
     "pitchy": "^4.1.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "smplr": "^1.2.1",
+    "tonal": "^6.16.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

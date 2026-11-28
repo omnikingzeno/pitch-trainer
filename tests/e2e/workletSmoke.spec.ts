@@ -13,7 +13,7 @@ function trackRequests(page: import('@playwright/test').Page) {
 
 test('landing page loads under the Pages base path and links to Debug Capture', async ({ page }) => {
   await page.goto('./');
-  await expect(page.getByRole('heading', { name: 'Pitch Trainer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Train your ear and your voice' })).toBeVisible();
   await page.getByRole('link', { name: 'Open Debug Capture' }).click();
   await expect(page.getByRole('heading', { name: 'Debug Capture' })).toBeVisible();
   expect(new URL(page.url()).pathname).toMatch(/\/debug\/$/);
