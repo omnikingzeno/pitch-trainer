@@ -8,6 +8,7 @@ import { HoldScorer, TOLERANCE_CENTS, type PitchStatus, type ToleranceTier } fro
 import { MicDevicePicker } from '../components/MicDevicePicker';
 import { PitchMeter } from '../components/PitchMeter';
 import { createPitchStore } from '../state/pitchStore';
+import { holdKey, progressStore, useProgress, withBestHold, withSettings, type Settings } from '../state/progressStore';
 
 const VOICE_TYPES = {
   bass: { label: 'Bass', low: 'E2', high: 'E4' },
@@ -18,6 +19,8 @@ const VOICE_TYPES = {
   soprano: { label: 'Soprano', low: 'C4', high: 'C6' },
 } as const;
 type VoiceType = keyof typeof VOICE_TYPES;
+const isVoiceType = (v: string): v is VoiceType => v in VOICE_TYPES;
+const TOLERANCE_LABEL: Record<ToleranceTier, string> = { beginner: 'Beginner', standard: 'Standard', pro: 'Pro' };
 
 interface Hud {
   status: PitchStatus;
@@ -40,11 +43,11 @@ function randomNoteIn(type: VoiceType, avoid?: number): number {
 }
 
 export function PitchHold() {
-  const [voiceType, setVoiceType] = useState<VoiceType>('baritone');
+  const progress = useProgress();
+  const saved = progress.settings.hold;
+  const voiceType: VoiceType = isVoiceType(saved.voiceType) ? saved.voiceType : 'baritone';
+  const { tolerance, octaveAgnostic, strict } = saved;
   const [target, setTarget] = useState(() => noteNameToMidi('A3'));
-  const [tolerance, setTolerance] = useState<ToleranceTier>('standard');
-  const [octaveAgnostic, setOctaveAgnostic] = useState(true);
-  const [strict, setStrict] = useState(false);
   const [headphones, setHeadphones] = useState(false);
   const [devices, setDevices] = useState<InputDevice[]>([]);
   const [deviceId, setDeviceId] = useState('');
@@ -61,6 +64,24 @@ export function PitchHold() {
   const piano = useRef<PianoPlayer | null>(null);
   const drone = useRef<DroneSynth | null>(null);
 
+  // Personal bests are kept per tolerance tier (and strict mode). Saved when a
+  // hold ends, the mic stops, or the scoring rules change; never every frame.
+  const bestKey = holdKey(tolerance, strict);
+  const bestKeyRef = useRef(bestKey);
+  bestKeyRef.current = bestKey;
+  const saveBest = useCallback(() => {
+    const ms = Math.floor((store.latest?.score.bestHoldMs ?? 0) / 100) * 100;
+    if (ms > 0) progressStore.update((p) => withBestHold(p, bestKeyRef.current, ms));
+  }, [store]);
+  const setHold = (patch: Partial<Settings['hold']>) => {
+    if (patch.tolerance !== undefined || patch.strict !== undefined) {
+      saveBest();
+      scorer.resetBest();
+      store.reset();
+    }
+    progressStore.update((p) => withSettings(p, 'hold', patch));
+  };
+
   const session = useMemo(
     () =>
       new MicSession({
@@ -72,13 +93,14 @@ export function PitchHold() {
           store.push({ output, score });
         },
         onStop: (reason) => {
+          saveBest();
           setRunning(false);
           drone.current?.stop();
           if (reason === 'hidden') setMessage('Microphone stopped because the tab went to the background.');
           else if (reason === 'track-ended') setMessage('The microphone was disconnected or taken by another app.');
         },
       }),
-    [scorer, store],
+    [saveBest, scorer, store],
   );
 
   // Coarse ~10 Hz HUD refresh (React never sees per-frame telemetry).
@@ -86,6 +108,7 @@ export function PitchHold() {
     const id = setInterval(() => {
       const snap = store.latest;
       if (!snap) return;
+      if (snap.score.bestHoldMs > 0 && snap.score.holdMs < snap.score.bestHoldMs) saveBest();
       const next: Hud = {
         status: snap.score.status,
         holdMs: Math.floor(snap.score.holdMs / 100) * 100,
@@ -108,7 +131,7 @@ export function PitchHold() {
       );
     }, 100);
     return () => clearInterval(id);
-  }, [store]);
+  }, [saveBest, store]);
 
   const refreshDevices = useCallback(async () => setDevices(await listInputDevices().catch(() => [])), []);
   useEffect(() => {
@@ -118,11 +141,12 @@ export function PitchHold() {
   // Stop the mic (so Bluetooth returns to A2DP) and drone when leaving Mode 2.
   useEffect(
     () => () => {
+      saveBest();
       session.stop('user');
       drone.current?.dispose();
       drone.current = null;
     },
-    [session],
+    [saveBest, session],
   );
 
   const targetHz = midiToHz(target);
@@ -183,9 +207,12 @@ export function PitchHold() {
   };
 
   const changeTarget = (m: number) => {
+    saveBest();
     setTarget(Math.max(VOICE_RANGE_LOW_MIDI, Math.min(VOICE_RANGE_HIGH_MIDI, m)));
     scorer.resetBest();
   };
+
+  const personalBestMs = Math.max(progress.bestHoldMs[bestKey] ?? 0, hud.bestMs);
 
   const refIsShifted = intoPianoRange(target) !== target;
 
@@ -242,7 +269,10 @@ export function PitchHold() {
             <span className="hud-unit">s held</span>
           </div>
           <div className="hud-best">
-            Best this session: <strong data-testid="best-seconds">{(hud.bestMs / 1000).toFixed(1)} s</strong>
+            This note: <strong data-testid="best-seconds">{(hud.bestMs / 1000).toFixed(1)} s</strong>
+            <br />
+            Personal best ({TOLERANCE_LABEL[tolerance]}
+            {strict ? ', strict' : ''}): <strong data-testid="personal-best">{(personalBestMs / 1000).toFixed(1)} s</strong>
           </div>
         </div>
         <div className="actions center">
@@ -264,7 +294,7 @@ export function PitchHold() {
         <div className="controls">
           <label className="field">
             <span className="field-label">Voice type (for “New note”)</span>
-            <select value={voiceType} onChange={(e) => setVoiceType(e.target.value as VoiceType)}>
+            <select value={voiceType} onChange={(e) => setHold({ voiceType: e.target.value })}>
               {Object.entries(VOICE_TYPES).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v.label} ({v.low}–{v.high})
@@ -274,7 +304,7 @@ export function PitchHold() {
           </label>
           <label className="field">
             <span className="field-label">Tolerance</span>
-            <select value={tolerance} onChange={(e) => setTolerance(e.target.value as ToleranceTier)}>
+            <select value={tolerance} onChange={(e) => setHold({ tolerance: e.target.value as ToleranceTier })}>
               <option value="beginner">Beginner (±30¢)</option>
               <option value="standard">Standard (±20¢)</option>
               <option value="pro">Pro (±10¢)</option>
@@ -289,7 +319,7 @@ export function PitchHold() {
             }}
           />
           <label className="checkbox">
-            <input type="checkbox" checked={octaveAgnostic} onChange={(e) => setOctaveAgnostic(e.target.checked)} />
+            <input type="checkbox" checked={octaveAgnostic} onChange={(e) => setHold({ octaveAgnostic: e.target.checked })} />
             <span>
               Any octave counts <small>(sing the same note in your own register)</small>
             </span>
@@ -301,7 +331,7 @@ export function PitchHold() {
             </span>
           </label>
           <label className="checkbox">
-            <input type="checkbox" checked={strict} onChange={(e) => setStrict(e.target.checked)} />
+            <input type="checkbox" checked={strict} onChange={(e) => setHold({ strict: e.target.checked })} />
             <span>
               Strict instantaneous pitch <small>(score every wobble, vibrato included)</small>
             </span>

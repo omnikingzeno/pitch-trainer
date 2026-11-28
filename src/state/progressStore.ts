@@ -1,0 +1,288 @@
+/**
+ * Local progress & settings persistence (Phase 1b).
+ *
+ * One versioned JSON document in localStorage. Everything read back is
+ * validated field by field and merged over defaults, so a corrupt, partial or
+ * older document never breaks the app. When storage is unavailable (private
+ * mode, quota, disabled) the store keeps working in memory for the session.
+ *
+ * Concert tuning (a4Hz) is deliberately not in the schema until Phase 3.
+ */
+import { useSyncExternalStore } from 'react';
+
+export const STORAGE_KEY = 'pitch-trainer:progress';
+export const SCHEMA_VERSION = 1;
+
+export interface Tally {
+  attempts: number;
+  correct: number;
+  /** ISO timestamp of the latest attempt. */
+  last?: string;
+}
+
+export type ToleranceSetting = 'beginner' | 'standard' | 'pro';
+export type IntervalDirectionSetting = 'ascending' | 'descending' | 'harmonic' | 'mixed';
+export type KeyModeSetting = 'major' | 'minor';
+export type AnchorSetting = 'cadence' | 'tonic' | 'none';
+export type ChordPlaybackSetting = 'block' | 'arpeggio';
+
+export interface Settings {
+  intervals: { enabled: number[]; direction: IntervalDirectionSetting };
+  noteInKey: {
+    /** Tonic pitch class 0–11, or 'random' for a new key every question. */
+    tonic: number | 'random';
+    mode: KeyModeSetting;
+    anchor: AnchorSetting;
+    /** Scale degrees 1–7 to ask. */
+    degrees: number[];
+  };
+  chords: { qualities: string[]; inversions: boolean; playback: ChordPlaybackSetting };
+  hold: { voiceType: string; tolerance: ToleranceSetting; octaveAgnostic: boolean; strict: boolean };
+}
+
+export interface Progress {
+  version: typeof SCHEMA_VERSION;
+  /** Keyed by semitones ("1"–"12"). */
+  intervals: Record<string, Tally>;
+  /** Keyed by "major:3", "minor:6", … */
+  notesInKey: Record<string, Tally>;
+  /** Keyed by chord quality id ("maj", "min7", …). */
+  chords: Record<string, Tally>;
+  /** Best hold in ms, keyed by tolerance tier, with "-strict" for strict mode. */
+  bestHoldMs: Record<string, number>;
+  settings: Settings;
+}
+
+export function defaultSettings(): Settings {
+  return {
+    intervals: { enabled: [4, 5, 7, 12], direction: 'ascending' },
+    noteInKey: { tonic: 0, mode: 'major', anchor: 'cadence', degrees: [1, 3, 5] },
+    chords: { qualities: ['maj', 'min'], inversions: false, playback: 'block' },
+    hold: { voiceType: 'baritone', tolerance: 'standard', octaveAgnostic: true, strict: false },
+  };
+}
+
+export function defaultProgress(): Progress {
+  return { version: SCHEMA_VERSION, intervals: {}, notesInKey: {}, chords: {}, bestHoldMs: {}, settings: defaultSettings() };
+}
+
+// ---------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1e9;
+const KEY_RE = /^[\w:-]{1,32}$/;
+
+function tallies(v: unknown): Record<string, Tally> {
+  const out: Record<string, Tally> = {};
+  if (!isObj(v)) return out;
+  for (const [k, t] of Object.entries(v)) {
+    if (!KEY_RE.test(k) || !isObj(t) || !isCount(t.attempts) || !isCount(t.correct) || t.correct > t.attempts) continue;
+    out[k] = { attempts: t.attempts, correct: t.correct, ...(typeof t.last === 'string' && t.last.length <= 40 ? { last: t.last } : {}) };
+  }
+  return out;
+}
+
+function bests(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isObj(v)) return out;
+  for (const [k, ms] of Object.entries(v)) {
+    if (KEY_RE.test(k) && typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 && ms < 864e5) out[k] = ms;
+  }
+  return out;
+}
+
+function oneOf<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(v as T) ? (v as T) : fallback;
+}
+
+function intList(v: unknown, min: number, max: number, fallback: number[], minLength = 1): number[] {
+  if (!Array.isArray(v)) return fallback;
+  const out = [...new Set(v.filter((x): x is number => Number.isInteger(x) && x >= min && x <= max))].sort((a, b) => a - b);
+  return out.length >= minLength ? out : fallback;
+}
+
+function settings(v: unknown): Settings {
+  const d = defaultSettings();
+  if (!isObj(v)) return d;
+  const iv = isObj(v.intervals) ? v.intervals : {};
+  const nk = isObj(v.noteInKey) ? v.noteInKey : {};
+  const ch = isObj(v.chords) ? v.chords : {};
+  const ho = isObj(v.hold) ? v.hold : {};
+  return {
+    intervals: {
+      enabled: intList(iv.enabled, 1, 12, d.intervals.enabled, 2),
+      direction: oneOf(iv.direction, ['ascending', 'descending', 'harmonic', 'mixed'], d.intervals.direction),
+    },
+    noteInKey: {
+      tonic: nk.tonic === 'random' ? 'random' : Number.isInteger(nk.tonic) && (nk.tonic as number) >= 0 && (nk.tonic as number) < 12 ? (nk.tonic as number) : d.noteInKey.tonic,
+      mode: oneOf(nk.mode, ['major', 'minor'], d.noteInKey.mode),
+      anchor: oneOf(nk.anchor, ['cadence', 'tonic', 'none'], d.noteInKey.anchor),
+      degrees: intList(nk.degrees, 1, 7, d.noteInKey.degrees, 2),
+    },
+    chords: {
+      qualities:
+        Array.isArray(ch.qualities) && ch.qualities.filter((q) => typeof q === 'string' && KEY_RE.test(q)).length >= 2
+          ? [...new Set(ch.qualities.filter((q): q is string => typeof q === 'string' && KEY_RE.test(q)))]
+          : d.chords.qualities,
+      inversions: typeof ch.inversions === 'boolean' ? ch.inversions : d.chords.inversions,
+      playback: oneOf(ch.playback, ['block', 'arpeggio'], d.chords.playback),
+    },
+    hold: {
+      voiceType: typeof ho.voiceType === 'string' && KEY_RE.test(ho.voiceType) ? ho.voiceType : d.hold.voiceType,
+      tolerance: oneOf(ho.tolerance, ['beginner', 'standard', 'pro'], d.hold.tolerance),
+      octaveAgnostic: typeof ho.octaveAgnostic === 'boolean' ? ho.octaveAgnostic : d.hold.octaveAgnostic,
+      strict: typeof ho.strict === 'boolean' ? ho.strict : d.hold.strict,
+    },
+  };
+}
+
+/** Parse a stored document, keeping every valid field and defaulting the rest. */
+export function parseProgress(raw: string | null): Progress {
+  if (!raw) return defaultProgress();
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return defaultProgress();
+  }
+  if (!isObj(v) || v.version !== SCHEMA_VERSION) return defaultProgress();
+  return {
+    version: SCHEMA_VERSION,
+    intervals: tallies(v.intervals),
+    notesInKey: tallies(v.notesInKey),
+    chords: tallies(v.chords),
+    bestHoldMs: bests(v.bestHoldMs),
+    settings: settings(v.settings),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pure updates
+// ---------------------------------------------------------------------------
+
+export type TallyTrack = 'intervals' | 'notesInKey' | 'chords';
+
+export function withAnswer(p: Progress, track: TallyTrack, key: string, correct: boolean, now = new Date()): Progress {
+  const prev = p[track][key] ?? { attempts: 0, correct: 0 };
+  return {
+    ...p,
+    [track]: { ...p[track], [key]: { attempts: prev.attempts + 1, correct: prev.correct + (correct ? 1 : 0), last: now.toISOString() } },
+  };
+}
+
+export function holdKey(tolerance: ToleranceSetting, strict: boolean): string {
+  return strict ? `${tolerance}-strict` : tolerance;
+}
+
+export function withBestHold(p: Progress, key: string, ms: number): Progress {
+  if (!(ms > (p.bestHoldMs[key] ?? 0))) return p;
+  return { ...p, bestHoldMs: { ...p.bestHoldMs, [key]: ms } };
+}
+
+export function withSettings<K extends keyof Settings>(p: Progress, section: K, patch: Partial<Settings[K]>): Progress {
+  return { ...p, settings: { ...p.settings, [section]: { ...p.settings[section], ...patch } } };
+}
+
+export function totals(t: Record<string, Tally>): Tally {
+  let attempts = 0;
+  let correct = 0;
+  for (const v of Object.values(t)) {
+    attempts += v.attempts;
+    correct += v.correct;
+  }
+  return { attempts, correct };
+}
+
+// ---------------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------------
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export class ProgressStore {
+  private state: Progress;
+  private readonly listeners = new Set<() => void>();
+  private readonly storage: StorageLike | null;
+  /** False after a failed write (quota, private mode): progress is session-only. */
+  persistent: boolean;
+
+  constructor(storage: StorageLike | null) {
+    this.storage = storage;
+    let raw: string | null = null;
+    try {
+      raw = storage?.getItem(STORAGE_KEY) ?? null;
+    } catch {
+      this.storage = null;
+    }
+    this.persistent = this.storage !== null;
+    this.state = parseProgress(raw);
+  }
+
+  readonly getSnapshot = (): Progress => this.state;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  update(fn: (p: Progress) => Progress): void {
+    const next = fn(this.state);
+    if (next === this.state) return;
+    this.state = next;
+    this.write();
+    this.emit();
+  }
+
+  reset(): void {
+    this.state = { ...defaultProgress(), settings: this.state.settings };
+    this.write();
+    this.emit();
+  }
+
+  /** Adopt a document written by another tab. */
+  reload(raw: string | null): void {
+    this.state = parseProgress(raw);
+    this.emit();
+  }
+
+  private write(): void {
+    if (!this.storage) return;
+    try {
+      this.storage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+      this.persistent = true;
+    } catch {
+      this.persistent = false;
+    }
+  }
+
+  private emit(): void {
+    for (const l of this.listeners) l();
+  }
+}
+
+function browserStorage(): StorageLike | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export const progressStore = new ProgressStore(browserStorage());
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE_KEY) progressStore.reload(e.newValue);
+  });
+}
+
+export function useProgress(): Progress {
+  return useSyncExternalStore(progressStore.subscribe, progressStore.getSnapshot, progressStore.getSnapshot);
+}

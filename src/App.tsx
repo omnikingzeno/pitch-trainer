@@ -1,11 +1,22 @@
 import { useEffect, useState } from 'react';
+import { UpdatePrompt } from './components/UpdatePrompt';
+import { ChordQuiz } from './modes/ChordQuiz';
 import { EarQuiz } from './modes/EarQuiz';
+import { NoteInKeyQuiz } from './modes/NoteInKeyQuiz';
 import { PitchHold } from './modes/PitchHold';
+import { progressStore, totals, useProgress, type Tally } from './state/progressStore';
 import { APP_VERSION } from './version';
 
-type Route = 'home' | 'ear' | 'hold';
+type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold';
 
-const ROUTES: Record<string, Route> = { '': 'home', '#/': 'home', '#/ear': 'ear', '#/hold': 'hold' };
+const ROUTES: Record<string, Route> = {
+  '': 'home',
+  '#/': 'home',
+  '#/ear': 'ear',
+  '#/ear/key': 'ear-key',
+  '#/ear/chords': 'ear-chords',
+  '#/hold': 'hold',
+};
 const debugHref = `${import.meta.env.BASE_URL}debug/`;
 
 function currentRoute(): Route {
@@ -26,12 +37,13 @@ export function App() {
 
   return (
     <div className="app">
+      <UpdatePrompt />
       <nav className="topnav" aria-label="Main">
         <a href="#/" className="brand" aria-current={route === 'home' ? 'page' : undefined}>
           Pitch Trainer
         </a>
         <div className="topnav-links">
-          <a href="#/ear" aria-current={route === 'ear' ? 'page' : undefined}>
+          <a href="#/ear" aria-current={route.startsWith('ear') ? 'page' : undefined}>
             Ear Training
           </a>
           <a href="#/hold" aria-current={route === 'hold' ? 'page' : undefined}>
@@ -42,6 +54,8 @@ export function App() {
       <main className="page">
         {route === 'home' && <Home />}
         {route === 'ear' && <EarQuiz />}
+        {route === 'ear-key' && <NoteInKeyQuiz />}
+        {route === 'ear-chords' && <ChordQuiz />}
         {route === 'hold' && <PitchHold />}
         <footer className="page-footer">
           v{APP_VERSION} · MIT licensed · <a href={debugHref}>Debug Capture</a>
@@ -70,7 +84,10 @@ function Home() {
             🎹
           </span>
           <h2>Ear Training</h2>
-          <p>Hear two piano notes and name the interval. Start with a few easy ones and add more as you improve.</p>
+          <p>
+            Name intervals, scale degrees in a key, and chord qualities on a real piano. Start with a few easy ones and add more as
+            you improve.
+          </p>
           <span className="mode-card-cta">Start ear training →</span>
         </a>
         <a className="card mode-card" href="#/hold">
@@ -83,6 +100,8 @@ function Home() {
         </a>
       </div>
 
+      <ProgressSummary />
+
       <section className="card accent">
         <h2>Help tune the pitch detector</h2>
         <p>
@@ -94,5 +113,68 @@ function Home() {
         </a>
       </section>
     </>
+  );
+}
+
+function pct(t: Tally): string {
+  return t.attempts ? `${Math.round((100 * t.correct) / t.attempts)}%` : '–';
+}
+
+function ProgressSummary() {
+  const p = useProgress();
+  const rows = [
+    { label: 'Intervals', href: '#/ear', t: totals(p.intervals) },
+    { label: 'Note in Key', href: '#/ear/key', t: totals(p.notesInKey) },
+    { label: 'Chords', href: '#/ear/chords', t: totals(p.chords) },
+  ];
+  const bestHold = Math.max(0, ...Object.values(p.bestHoldMs));
+  const anything = rows.some((r) => r.t.attempts > 0) || bestHold > 0;
+  return (
+    <section className="card" aria-labelledby="progress-heading">
+      <h2 id="progress-heading">Your progress</h2>
+      {!anything ? (
+        <p className="muted">Nothing yet. Your answers and best holds are saved on this device as you practise.</p>
+      ) : (
+        <>
+          <dl className="progress-grid" data-testid="progress-summary">
+            {rows.map((r) => (
+              <div key={r.label} className="stat">
+                <dt>
+                  <a href={r.href}>{r.label}</a>
+                </dt>
+                <dd>
+                  {pct(r.t)}
+                  {r.t.attempts > 0 && (
+                    <small className="muted">
+                      {' '}
+                      ({r.t.correct} / {r.t.attempts})
+                    </small>
+                  )}
+                </dd>
+              </div>
+            ))}
+            <div className="stat">
+              <dt>
+                <a href="#/hold">Longest hold</a>
+              </dt>
+              <dd>{bestHold ? `${(bestHold / 1000).toFixed(1)} s` : '–'}</dd>
+            </div>
+          </dl>
+          <div className="actions">
+            <button
+              className="button"
+              onClick={() => {
+                if (window.confirm('Delete all saved answers and best holds on this device? Your settings are kept.')) progressStore.reset();
+              }}
+            >
+              Reset progress
+            </button>
+          </div>
+        </>
+      )}
+      {!progressStore.persistent && (
+        <p className="banner info">This browser is not letting the app save, so progress lasts only until you close the tab.</p>
+      )}
+    </section>
   );
 }

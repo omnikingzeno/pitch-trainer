@@ -79,8 +79,81 @@ test('Hold the Note scores a fake A3 voice as in tune and runs the hold timer', 
 
     await page.getByRole('button', { name: 'Stop microphone' }).click();
     await expect(page.getByRole('button', { name: '🎤 Start singing' })).toBeVisible();
+
+    // The personal best (Standard tolerance) was saved and survives a reload.
+    const best = Number((await page.getByTestId('personal-best').textContent())!.replace(' s', ''));
+    expect(best).toBeGreaterThanOrEqual(1.5);
+    await page.reload();
+    await expect(page.getByTestId('personal-best')).toHaveText(`${best.toFixed(1)} s`);
+    await page.goto(new URL('#/', baseURL).href);
+    await expect(page.getByTestId('progress-summary')).toContainText(`${best.toFixed(1)} s`);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
   }
+});
+
+async function answerOneQuestion(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: '▶ Start' }).click();
+  await expect(page.getByRole('button', { name: '↻ Replay' })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('group', { name: 'Your answer' }).getByRole('button').first().click();
+  await expect(page.getByRole('status').filter({ hasText: /Correct|Not quite/ })).toBeVisible();
+  await expect(page.getByTestId('quiz-score')).toHaveText(/^[01] \/ 1 correct$/);
+}
+
+test('Note in Key: cadence, scale-degree answers, saved accuracy and settings', async ({ page, browserName }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('./#/ear/key');
+  await expect(page.getByRole('heading', { name: 'Ear Training: Note in Key' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Note in Key' })).toHaveAttribute('aria-current', 'page');
+  const hasWebAudio = await page.evaluate(() => typeof AudioContext === 'function');
+  test.skip(!hasWebAudio && !process.env.CI, `${browserName} build has no Web Audio on this OS`);
+
+  // Default degrees: 1 · 3 · 5.
+  await page.getByLabel('Key').selectOption({ label: 'D major' });
+  await answerOneQuestion(page);
+  await expect(page.getByTestId('active-key')).toHaveText('Key: D major');
+  const answers = page.getByRole('group', { name: 'Your answer' }).getByRole('button');
+  await expect(answers).toHaveCount(3);
+  await expect(answers.first()).toContainText('Do');
+  await expect(page.getByRole('status').filter({ hasText: /Correct|Not quite/ })).toContainText('in D major');
+
+  // Accuracy and the chosen key are saved on this device.
+  await page.reload();
+  await expect(page.getByLabel('Key')).toHaveValue('2');
+  await expect(page.getByTestId('saved-stats')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Chord Quality: answers, saved settings, home progress summary and reset', async ({ page, browserName }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('./#/ear/chords');
+  await expect(page.getByRole('heading', { name: 'Ear Training: Chord Quality' })).toBeVisible();
+  const hasWebAudio = await page.evaluate(() => typeof AudioContext === 'function');
+  test.skip(!hasWebAudio && !process.env.CI, `${browserName} build has no Web Audio on this OS`);
+
+  await page.getByLabel('Diminished', { exact: true }).check();
+  await page.getByLabel(/Include inversions/).check();
+  await page.getByLabel('Playback').selectOption('arpeggio');
+  await answerOneQuestion(page);
+  await expect(page.getByRole('group', { name: 'Your answer' }).getByRole('button')).toHaveCount(3);
+
+  await page.goto('./#/');
+  const summary = page.getByTestId('progress-summary');
+  await expect(summary).toContainText('Chords');
+  await expect(summary).toContainText('/ 1)');
+  await page.goto('./#/ear/chords');
+  await expect(page.getByLabel(/Include inversions/)).toBeChecked();
+  await expect(page.getByLabel('Playback')).toHaveValue('arpeggio');
+
+  // Reset clears answers but keeps settings.
+  await page.goto('./#/');
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Reset progress' }).click();
+  await expect(page.getByText(/Nothing yet/)).toBeVisible();
+  await page.goto('./#/ear/chords');
+  await expect(page.getByLabel('Playback')).toHaveValue('arpeggio');
+  expect(errors).toEqual([]);
 });

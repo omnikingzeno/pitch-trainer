@@ -7,10 +7,24 @@ servers, no accounts, no uploads.
 See [the architecture & development plan](open_source_pitch_trainer_development_plan_architecture_v6.md) for the full
 design.
 
-## Status: Phase 1a (core playable app)
+## Status: Phase 1b (offline PWA, saved progress, full Ear Training)
 
-**Ear Training** (`#/ear`): interval identification (m2–P8; ascending, descending, harmonic or mixed) on a
-self-hosted Salamander grand piano, with per-interval accuracy for the session.
+**Ear Training**, all on a self-hosted Salamander grand piano:
+
+- **Intervals** (`#/ear`): m2–P8; ascending, descending, harmonic or mixed.
+- **Note in Key** (`#/ear/key`): the key is set by an I–IV–V–I cadence (i–iv–V–i in minor) or its tonic chord before
+  each note, never a fixed C4. Any of the 12 major or natural-minor keys, or a new key every question; the anchor can
+  be turned off. Answers are scale degrees with movable-do solfège.
+- **Chords** (`#/ear/chords`): major, minor, diminished, augmented and the five common sevenths, as block chords or
+  arpeggios, optionally inverted.
+
+**Saved progress:** per-interval, per-scale-degree and per-chord accuracy, personal-best holds (per tolerance tier
+and strict mode) and every mode's settings are kept in `localStorage` (`src/state/progressStore.ts`). The home page
+shows a summary and can reset it. Nothing leaves the device.
+
+**Offline:** installable PWA. Workbox precaches the app, the bundled worklet, both pages and the 13 piano samples
+(27 files, 621 KB). Updates wait for the user to tap **Reload**, then every tab switches at once, so an old worklet
+never runs with a new bundle.
 
 **Hold the Note** (`#/hold`): sing a target note (E1–C7) and hold it. The color-blind-accessible meter shows
 needle position, ▲/●/▼ and a cent value. You also get Beginner/Standard/Pro tolerance, any-octave scoring, a piano
@@ -27,12 +41,18 @@ reference with a half-duplex mic lock, a headphone drone, and a strict instantan
 | Per-frame pipeline (lock → noise → gate → guards → tracker) | `src/audio/pitchPipeline.ts` |
 | Piano (smplr, local samples) + additive drone | `src/audio/audioPlayer.ts` |
 | rAF tuning meter (zero React renders per frame) | `src/components/PitchMeter.tsx` |
-| Modes | `src/modes/EarQuiz.tsx`, `src/modes/PitchHold.tsx` |
+| Modes | `src/modes/EarQuiz.tsx`, `NoteInKeyQuiz.tsx`, `ChordQuiz.tsx`, `PitchHold.tsx` (shared round logic in `useQuiz.ts`) |
+| Note-in-Key cadences and voice leading, chord voicings | `src/audio/noteInKey.ts`, `src/audio/chords.ts` |
+| Saved progress and settings | `src/state/progressStore.ts` |
+| Service-worker update prompt | `src/components/UpdatePrompt.tsx` |
 | Debug Capture (Milestone 0) | `/debug/` |
 
-**Tests:** about 120 Vitest tests (E1–C7 accuracy sweep; 5/6/7 Hz vibrato seeding across six phases; clicks, octave
-bursts, grace dropouts, step lag, hop switching; hum and drone rejection; playback lock), plus Playwright: bundled
-worklet smoke test, sample decoding, Ear Training round, and Hold the Note and Debug Capture with a fake microphone.
+**Tests:** about 150 Vitest tests (E1–C7 accuracy sweep; 5/6/7 Hz vibrato seeding across six phases; clicks, octave
+bursts, grace dropouts, step lag, hop switching; hum and drone rejection; playback lock; cadence voice leading and
+chord voicings in every key; progress-document validation), plus Playwright: bundled worklet smoke test, sample
+decoding, a round of each Ear Training track with saved settings and accuracy, Hold the Note (including a saved
+personal best) and Debug Capture with a fake microphone, and the service worker's scope, precache and a full offline
+reload.
 
 **Real-voice regression** (`tests/realVoiceRegression.test.ts`): the full pipeline runs on all 40
 [Vocadito](https://doi.org/10.5281/zenodo.5578807) solo-singing clips (13.6 min, 7 languages, many recorded on phone and
@@ -46,7 +66,8 @@ laptop mics) and is scored frame by frame against the hand-corrected f0. Measure
 The needle's false-voicing figure is not asserted: it bridges gaps under 200 ms on purpose. The annotations
 themselves are expected to jitter by 3–5¢, so MACE near 6¢ is close to that floor.
 
-**Phase 1b:** PWA/offline, saved progress, Note-in-Key and Chord Quality.
+**Next (Phase 2):** analyse real-device Debug Capture clips to finalise the noise floor and OS-suppression checks,
+and the optional room and mic diagnostic.
 
 ## Deviations from the v6 plan
 
@@ -70,7 +91,7 @@ npm run dev          # http://localhost:5173/  (Debug Capture at /debug/)
 npm test             # Vitest: DSP accuracy, filters, math, capture format
 npm run fetch:vocadito  # optional: 58.5 MB real-voice dataset for the regression suite (git-ignored)
 npm run typecheck
-npm run build        # static build in dist/, base path /pitch-trainer/
+npm run build        # static build + service worker in dist/, base path /pitch-trainer/
 npx playwright install chromium webkit
 npm run test:e2e     # real-browser worklet smoke test against vite build + preview
 ```
@@ -83,6 +104,9 @@ does this automatically.
 
 > Playwright's Windows WebKit build has no Web Audio, so the WebKit worklet test is skipped locally on Windows. It
 > runs in CI on Linux.
+
+> The service worker only runs in production builds (`npm run build && npm run preview`), not in `npm run dev`.
+> Icons are generated by `node scripts/make-icons.mjs`.
 
 ## Contributing a Debug Capture
 
