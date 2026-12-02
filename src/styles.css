@@ -876,3 +876,105 @@ summary {
   background: var(--surface);
   box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
 }
+
+/* Mic check */
+
+.check-step {
+  text-align: center;
+}
+
+.check-prompt {
+  margin: 6px 0 14px !important;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.check-progress {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.check-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.1s linear;
+}
+
+.check-progress > span[data-stop] {
+  background: var(--warn);
+}
+
+.check-progress > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--text);
+}
+
+.check-level {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.bar.wide {
+  width: min(320px, 60vw);
+  height: 10px;
+}
+
+.check-level .bar-fill {
+  width: 0;
+  transition: width 0.05s linear;
+}
+
+.findings {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.finding {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.finding-symbol {
+  flex: 0 0 1.6em;
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.finding[data-grade='good'] .finding-symbol {
+  color: var(--ok);
+}
+
+.finding[data-grade='poor'] .finding-symbol {
+  color: var(--warn);
+}
+
+.finding-value {
+  font-family: var(--mono);
+  font-size: 0.9rem;
+}
+
+.finding-grade {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.finding-advice {
+  margin: 2px 0 0 !important;
+  color: var(--muted);
+}

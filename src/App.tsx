@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { ChordQuiz } from './modes/ChordQuiz';
 import { EarQuiz } from './modes/EarQuiz';
+import { MicCheck } from './modes/MicCheck';
 import { NoteInKeyQuiz } from './modes/NoteInKeyQuiz';
 import { PitchHold } from './modes/PitchHold';
 import { progressStore, totals, useProgress, type Tally } from './state/progressStore';
 import { APP_VERSION } from './version';
 
-type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold';
+type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold' | 'check';
 
 const ROUTES: Record<string, Route> = {
   '': 'home',
@@ -16,6 +17,7 @@ const ROUTES: Record<string, Route> = {
   '#/ear/key': 'ear-key',
   '#/ear/chords': 'ear-chords',
   '#/hold': 'hold',
+  '#/check': 'check',
 };
 const debugHref = `${import.meta.env.BASE_URL}debug/`;
 
@@ -57,8 +59,9 @@ export function App() {
         {route === 'ear-key' && <NoteInKeyQuiz />}
         {route === 'ear-chords' && <ChordQuiz />}
         {route === 'hold' && <PitchHold />}
+        {route === 'check' && <MicCheck />}
         <footer className="page-footer">
-          v{APP_VERSION} · MIT licensed · <a href={debugHref}>Debug Capture</a>
+          v{APP_VERSION} · MIT licensed · <a href="#/check">Mic check</a> · <a href={debugHref}>Debug Capture</a>
           <br />
           Piano: Salamander Grand Piano by Alexander Holm (retuned by Markus Fiedler),{' '}
           <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>

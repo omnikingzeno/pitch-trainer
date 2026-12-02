@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAudioContext, resumeAudio } from '../audio/audioContext';
 import { DroneSynth, PianoPlayer, intoPianoRange } from '../audio/audioPlayer';
+import { lockCooldownSec } from '../audio/calibrator';
 import { MicSession, computeUnlockTimeSec, listInputDevices, type InputDevice, type MicSessionInfo } from '../audio/micSession';
 import { PitchPipeline } from '../audio/pitchPipeline';
 import { hzToAbsCents, midiToHz, midiToNoteName, noteNameToMidi, VOICE_RANGE_HIGH_MIDI, VOICE_RANGE_LOW_MIDI } from '../audio/pitchMath';
@@ -200,7 +201,8 @@ export function PitchHold() {
         scheduledEndSec: played.endSec,
         outputLatencySec: ctx.outputLatency,
         baseLatencySec: ctx.baseLatency,
-        cooldownSec: 0.05,
+        // Rooms with a long echo (measured by Mic check) get a longer quiet period.
+        cooldownSec: lockCooldownSec(progress.calibration?.echoSec),
       }),
     );
     scorer.resetStreak();
@@ -291,6 +293,9 @@ export function PitchHold() {
 
       <section className="card" aria-labelledby="settings-heading">
         <h2 id="settings-heading">Settings</h2>
+        <p className="muted small">
+          Notes cutting out or reading wrong? Run the <a href="#/check">Mic check</a> (10 seconds).
+        </p>
         <div className="controls">
           <label className="field">
             <span className="field-label">Voice type (for “New note”)</span>

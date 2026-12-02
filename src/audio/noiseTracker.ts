@@ -9,8 +9,14 @@ import { VOICE_RANGE_HIGH_MIDI, VOICE_RANGE_LOW_MIDI, midiToHz } from './pitchMa
 
 export const UNVOICED_CLARITY = 0.7;
 export const DEFAULT_NOISE_CAPACITY = 250;
-/** Conservative starting floor; finalized from Milestone 0 debug captures. */
-export const DEFAULT_MIN_FLOOR = 0.001;
+/**
+ * Absolute backstop for the gate (−80 dBFS). The measured room floor sets the
+ * gate almost everywhere; this only matters in near-silent rooms with low-gain
+ * mics. Calibrated on Vocadito attenuated by 24 and 36 dB plus −86 dBFS
+ * converter noise: 0.001 (−60 dBFS) cut voicing recall to 85% and 53% (worst
+ * clips 49% and 0%); 1e-4 keeps 90% at every level with no extra false voicing.
+ */
+export const DEFAULT_MIN_FLOOR = 1e-4;
 export const GATE_ON_MULTIPLIER = 2.5;
 /** Quantile of the unvoiced-frame buffer used as the noise floor (see NoiseFloorTracker). */
 export const NOISE_FLOOR_QUANTILE = 0.25;

@@ -40,6 +40,17 @@ export interface Settings {
   hold: { voiceType: string; tolerance: ToleranceSetting; octaveAgnostic: boolean; strict: boolean };
 }
 
+/** Last Mic check result (environment, not progress: kept on reset). */
+export interface CalibrationRecord {
+  at: string;
+  noiseDbfs: number;
+  snrDb: number | null;
+  peakDbfs: number | null;
+  /** Estimated RT60 (s); lengthens the playback-lock cooldown. */
+  echoSec: number | null;
+  bandwidth: 'wideband' | 'narrowband' | 'unknown';
+}
+
 export interface Progress {
   version: typeof SCHEMA_VERSION;
   /** Keyed by semitones ("1"–"12"). */
@@ -50,6 +61,7 @@ export interface Progress {
   chords: Record<string, Tally>;
   /** Best hold in ms, keyed by tolerance tier, with "-strict" for strict mode. */
   bestHoldMs: Record<string, number>;
+  calibration: CalibrationRecord | null;
   settings: Settings;
 }
 
@@ -63,7 +75,7 @@ export function defaultSettings(): Settings {
 }
 
 export function defaultProgress(): Progress {
-  return { version: SCHEMA_VERSION, intervals: {}, notesInKey: {}, chords: {}, bestHoldMs: {}, settings: defaultSettings() };
+  return { version: SCHEMA_VERSION, intervals: {}, notesInKey: {}, chords: {}, bestHoldMs: {}, calibration: null, settings: defaultSettings() };
 }
 
 // ---------------------------------------------------------------------------
@@ -92,6 +104,21 @@ function bests(v: unknown): Record<string, number> {
     if (KEY_RE.test(k) && typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 && ms < 864e5) out[k] = ms;
   }
   return out;
+}
+
+const finiteIn = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+
+function calibration(v: unknown): CalibrationRecord | null {
+  if (!isObj(v) || typeof v.at !== 'string' || v.at.length > 40 || !finiteIn(v.noiseDbfs, -200, 0)) return null;
+  const opt = (x: unknown, lo: number, hi: number) => (finiteIn(x, lo, hi) ? x : null);
+  return {
+    at: v.at,
+    noiseDbfs: v.noiseDbfs,
+    snrDb: opt(v.snrDb, -200, 200),
+    peakDbfs: opt(v.peakDbfs, -200, 0),
+    echoSec: opt(v.echoSec, 0, 10),
+    bandwidth: oneOf(v.bandwidth, ['wideband', 'narrowband', 'unknown'], 'unknown'),
+  };
 }
 
 function oneOf<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
@@ -155,6 +182,7 @@ export function parseProgress(raw: string | null): Progress {
     notesInKey: tallies(v.notesInKey),
     chords: tallies(v.chords),
     bestHoldMs: bests(v.bestHoldMs),
+    calibration: calibration(v.calibration),
     settings: settings(v.settings),
   };
 }
@@ -241,7 +269,7 @@ export class ProgressStore {
   }
 
   reset(): void {
-    this.state = { ...defaultProgress(), settings: this.state.settings };
+    this.state = { ...defaultProgress(), settings: this.state.settings, calibration: this.state.calibration };
     this.write();
     this.emit();
   }

@@ -34,6 +34,7 @@ import {
 } from './helpers/f0Eval';
 import { track } from './helpers/voice';
 import { readWav } from './helpers/wav';
+import { NARROWBAND_DB, analyzeSpeech, blockRms, quantile } from '../src/audio/calibrator';
 
 const DIR = join(__dirname, 'fixtures', 'vocadito');
 const AVAILABLE = existsSync(join(DIR, '.complete'));
@@ -170,6 +171,74 @@ describe.skipIf(!AVAILABLE)('real-voice regression (Vocadito, 40 clips)', () => 
     const at = (lag: number) => sweep.find((s) => s.lag === lag)!.mace;
     expect(at(best.lag - 20)).toBeGreaterThan(best.mace + 1);
     expect(at(best.lag + 20)).toBeGreaterThan(best.mace + 1);
+  });
+});
+
+/**
+ * Low-gain microphone simulation: every clip 36 dB quieter (median voice
+ * ≈ −60 dBFS) over −86 dBFS converter noise, as on a laptop with AGC off.
+ * Guards the gate's absolute minimum floor (DEFAULT_MIN_FLOOR).
+ */
+describe.skipIf(!AVAILABLE)('real-voice regression: low-gain microphone (−36 dB)', () => {
+  const LOW_GAIN_DB = -36;
+  const counts: { id: number; counts: F0Counts }[] = [];
+
+  beforeAll(() => {
+    const g = 10 ** (LOW_GAIN_DB / 20);
+    for (let id = 1; id <= TRACKS; id++) {
+      const { sampleRate, samples } = readWav(join(DIR, 'Audio', `vocadito_${id}.wav`));
+      const ref = parseF0Csv(readFileSync(join(DIR, 'Annotations', 'F0', `vocadito_${id}_f0.csv`), 'utf8'));
+      const quiet = new Float32Array(samples.length);
+      let seed = 12345;
+      for (let i = 0; i < quiet.length; i++) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        quiet[i] = samples[i] * g + 8.7e-5 * ((seed / 2 ** 32 - 0.5) * 2); // uniform, ≈ −86 dBFS RMS
+      }
+      const rows = track(quiet, sampleRate);
+      const detector = rows.map((r) => ({
+        tMs: r.frame.timestampMs - r.frame.windowMs / 2,
+        hz: r.gateVoiced && r.suppressedBy === null ? r.frame.frequencyHz : null,
+      }));
+      counts.push({ id, counts: accumulate(emptyCounts(), ref, detector) });
+    }
+    console.log(`[vocadito ${LOW_GAIN_DB} dB] detector: ${fmt(metrics(mergeCounts(counts.map((c) => c.counts))))}`);
+  }, 300_000);
+
+  it('quiet singers on low-gain mics are still heard, without extra false voicing', () => {
+    const m = metrics(mergeCounts(counts.map((c) => c.counts)));
+    expect(m.voicingRecall).toBeGreaterThanOrEqual(DETECTOR.minVoicingRecall);
+    expect(m.voicingFalseAlarm).toBeLessThanOrEqual(DETECTOR.maxVoicingFalseAlarm);
+    expect(m.rpa50).toBeGreaterThanOrEqual(DETECTOR.minRpa50);
+    expect(m.octaveErrorRate).toBeLessThanOrEqual(DETECTOR.maxOctaveErrorRate);
+    const lost = counts.filter((c) => metrics(c.counts).voicingRecall < PER_CLIP.minVoicingRecall).map((c) => `#${c.id}`);
+    expect(lost).toEqual([]);
+  });
+});
+
+/**
+ * The mic-check bandwidth test (Bluetooth call-mode detection) on real
+ * recordings. 22 Vocadito clips went through a 16 kHz path: their long-term
+ * spectrum drops by more than 30 dB between 8 and 10 kHz, exactly like a
+ * headset in call mode. The other 18 are full-range, including dull mics and
+ * ~11 kHz sources. The whole clip stands in for the spoken "test" step.
+ */
+describe.skipIf(!AVAILABLE)('mic check: band-limited recordings are told apart (Vocadito)', () => {
+  const BAND_LIMITED = new Set([10, 12, 14, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 40]);
+
+  it('flags every 16 kHz-path clip and no full-range clip, with ≥ 8 dB margin', () => {
+    const wrong: string[] = [];
+    const scores: string[] = [];
+    for (let id = 1; id <= TRACKS; id++) {
+      const { sampleRate, samples } = readWav(join(DIR, 'Audio', `vocadito_${id}.wav`));
+      const noiseRms = quantile(blockRms(samples, sampleRate), 0.1);
+      const r = analyzeSpeech(samples, sampleRate, noiseRms);
+      const expected = BAND_LIMITED.has(id) ? 'narrowband' : 'wideband';
+      const margin = expected === 'narrowband' ? NARROWBAND_DB - r.highBandDb : r.highBandDb - NARROWBAND_DB;
+      scores.push(`#${id} ${r.highBandDb.toFixed(1)}`);
+      if (r.bandwidth !== expected || margin < 8) wrong.push(`#${id}: ${r.bandwidth} at ${r.highBandDb.toFixed(1)} dB (expected ${expected})`);
+    }
+    console.log(`[mic check] high band vs voice band (dB): ${scores.join(', ')}`);
+    expect(wrong).toEqual([]);
   });
 });
 

@@ -7,7 +7,7 @@ servers, no accounts, no uploads.
 See [the architecture & development plan](open_source_pitch_trainer_development_plan_architecture_v6.md) for the full
 design.
 
-## Status: Phase 1b (offline PWA, saved progress, full Ear Training)
+## Status: Phase 2 in progress (Mic check and calibration)
 
 **Ear Training**, all on a self-hosted Salamander grand piano:
 
@@ -25,6 +25,12 @@ shows a summary and can reset it. Nothing leaves the device.
 **Offline:** installable PWA. Workbox precaches the app, the bundled worklet, both pages and the 13 piano samples
 (27 files, 621 KB). Updates wait for the user to tap **Reload**, then every tab switches at once, so an old worklet
 never runs with a new bundle.
+
+**Mic check** (`#/check`): an optional 10-second diagnostic, never required to sing. Stay quiet, say “test, test,
+test”, then sing and stop. It reports background noise, whether the mic is band-limited (a Bluetooth headset in call
+mode), voice-to-noise ratio, clipping headroom and the room's echo, with plain advice for each. The measured echo
+lengthens Hold the Note's quiet period after a reference note (50–500 ms). Analysis runs in the browser on audio
+that is then discarded.
 
 **Hold the Note** (`#/hold`): sing a target note (E1–C7) and hold it. The color-blind-accessible meter shows
 needle position, ▲/●/▼ and a cent value. You also get Beginner/Standard/Pro tolerance, any-octave scoring, a piano
@@ -66,8 +72,18 @@ laptop mics) and is scored frame by frame against the hand-corrected f0. Measure
 The needle's false-voicing figure is not asserted: it bridges gaps under 200 ms on purpose. The annotations
 themselves are expected to jitter by 3–5¢, so MACE near 6¢ is close to that floor.
 
-**Next (Phase 2):** analyse real-device Debug Capture clips to finalise the noise floor and OS-suppression checks,
-and the optional room and mic diagnostic.
+**Calibrated so far (Phase 2):**
+
+- **Gate minimum floor** (`DEFAULT_MIN_FLOOR`): lowered from −60 to −80 dBFS after replaying Vocadito 24 and 36 dB
+  quieter over converter noise, to simulate low-gain laptop mics with AGC off. A −36 dB regression test now guards it
+  (90.0% recall, 5.1% false voicing).
+- **Bluetooth call-mode check:** 22 of the 40 Vocadito clips turned out to be recorded through a 16 kHz path (a
+  cliff of more than 30 dB between 8 and 10 kHz), the same band limit as a headset in call mode. The check flags all 22
+  and none of the 18 full-range clips, each at least 8 dB from its threshold, and a regression test keeps it that way.
+
+**Still needs real devices:** iPhone/Android Debug Capture clips to check the floor on phones, AirPods mic routing
+on a physical iPhone, and the OS-suppression hypothesis (whether iOS Voice Isolation or Android OEM processing clamps
+sustained vowels). No OS-suppression warning ships until captures confirm it.
 
 ## Deviations from the v6 plan
 
@@ -79,6 +95,8 @@ and the optional room and mic diagnostic.
 | pitchy `findPitch()` | pitchy `Autocorrelator` + in-house zero-allocation peak picking | `findPitch()` allocates on every call. |
 | pitchy is 0BSD | pitchy 4.1.0 is MIT | Per its published `LICENSE`. |
 | Noise floor = mean of the last 250 unvoiced frames | **25th percentile** of the same 250 frames | On real singing most low-clarity frames are consonants, breaths and note edges, often 20× louder than the room. The mean lifted the gate above the voice: Vocadito voicing recall was 77% overall and 12% on the worst clip; with the 25th percentile it is 90.5% and 73%, with pitch accuracy unchanged. |
+| Gate `minFloor` 0.001 (−60 dBFS) | **1e-4 (−80 dBFS)** | Vocadito 36 dB quieter: 0.001 cut voicing recall to 53% (worst clip 0%); 1e-4 keeps 90% with no extra false voicing. The measured room floor sets the gate almost everywhere. |
+| Call-mode check: 4th-order 9 kHz HPF energy | **Pooled FFT energy 9–16 kHz vs 0.3–4 kHz, threshold −52 dB** | The HPF is only ~6 dB down at 7.8 kHz, so energy just under an 8 kHz cutoff leaked through. The FFT ratio separates Vocadito's 16 kHz-path clips (≤ −63 dB) from full-range ones (≥ −42 dB). |
 | Piano samples 220–380 KB | Salamander samples trimmed to 2.5 s: 225 KB | Full-length files were 843 KB; intervals never need longer tails. |
 
 ## Getting started

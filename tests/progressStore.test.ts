@@ -93,6 +93,20 @@ describe('ProgressStore', () => {
     expect(new ProgressStore(storage).getSnapshot().intervals['7']).toMatchObject({ attempts: 1, correct: 1 });
   });
 
+  it('keeps a valid Mic check record, drops an invalid one, and keeps it on reset', () => {
+    const rec = { at: '2026-12-02T10:00:00.000Z', noiseDbfs: -62.5, snrDb: 41, peakDbfs: -9, echoSec: 0.5, bandwidth: 'wideband' };
+    expect(parseProgress(JSON.stringify({ version: 1, calibration: rec })).calibration).toEqual(rec);
+    expect(parseProgress(JSON.stringify({ version: 1, calibration: { ...rec, noiseDbfs: 'loud' } })).calibration).toBeNull();
+    expect(parseProgress(JSON.stringify({ version: 1, calibration: { ...rec, echoSec: -1, bandwidth: 'x' } })).calibration).toMatchObject({
+      echoSec: null,
+      bandwidth: 'unknown',
+    });
+    const s = new ProgressStore(new MemoryStorage());
+    s.update((p) => ({ ...withAnswer(p, 'chords', 'maj', true), calibration: rec as never }));
+    s.reset();
+    expect(s.getSnapshot().calibration).toEqual(rec);
+  });
+
   it('reset clears progress but keeps settings', () => {
     const storage = new MemoryStorage();
     const s = new ProgressStore(storage);
