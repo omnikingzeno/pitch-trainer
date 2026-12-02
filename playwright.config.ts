@@ -29,7 +29,9 @@ export default defineConfig({
   webServer: {
     command: 'npm run build && npm run preview',
     url: `http://localhost:${PORT}${BASE_PATH}`,
-    reuseExistingServer: !process.env.CI,
+    // Always test a fresh build: reusing a server already on the port can
+    // silently test stale code (an old `vite preview` once did exactly that).
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });

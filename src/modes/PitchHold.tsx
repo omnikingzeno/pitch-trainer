@@ -4,10 +4,12 @@ import { DroneSynth, PianoPlayer, intoPianoRange } from '../audio/audioPlayer';
 import { lockCooldownSec } from '../audio/calibrator';
 import { MicSession, computeUnlockTimeSec, listInputDevices, type InputDevice, type MicSessionInfo } from '../audio/micSession';
 import { PitchPipeline } from '../audio/pitchPipeline';
-import { hzToAbsCents, midiToHz, midiToNoteName, noteNameToMidi, VOICE_RANGE_HIGH_MIDI, VOICE_RANGE_LOW_MIDI } from '../audio/pitchMath';
+import { formatMidi, formatMidiLong } from '../audio/notation';
+import { hzToAbsCents, midiToHz, noteNameToMidi, VOICE_RANGE_HIGH_MIDI, VOICE_RANGE_LOW_MIDI } from '../audio/pitchMath';
 import { HoldScorer, TOLERANCE_CENTS, type PitchStatus, type ToleranceTier } from '../audio/scoringEngine';
 import { MicDevicePicker } from '../components/MicDevicePicker';
 import { PitchMeter } from '../components/PitchMeter';
+import { PitchTrail } from '../components/PitchTrail';
 import { createPitchStore } from '../state/pitchStore';
 import { holdKey, progressStore, useProgress, withBestHold, withSettings, type Settings } from '../state/progressStore';
 
@@ -46,6 +48,8 @@ function randomNoteIn(type: VoiceType, avoid?: number): number {
 export function PitchHold() {
   const progress = useProgress();
   const saved = progress.settings.hold;
+  const { notation, saPc, a4Hz } = progress.settings.general;
+  const fmt = { notation, saPc };
   const voiceType: VoiceType = isVoiceType(saved.voiceType) ? saved.voiceType : 'baritone';
   const { tolerance, octaveAgnostic, strict } = saved;
   const [target, setTarget] = useState(() => noteNameToMidi('A3'));
@@ -150,7 +154,7 @@ export function PitchHold() {
     [saveBest, session],
   );
 
-  const targetHz = midiToHz(target);
+  const targetHz = midiToHz(target, a4Hz);
 
   useEffect(() => {
     scorer.configure({ targetAbsCents: hzToAbsCents(targetHz), tolerance, octaveAgnostic, strict });
@@ -193,6 +197,7 @@ export function PitchHold() {
     const ctx = await resumeAudio();
     piano.current ??= new PianoPlayer(ctx);
     await piano.current.ready;
+    piano.current.setConcertPitch(a4Hz);
     const refMidi = intoPianoRange(target);
     const played = piano.current.playTogether([refMidi], piano.current.now(), 1.4);
     // Ignore the mic while the reference (plus output latency and room tail) is audible.
@@ -234,10 +239,12 @@ export function PitchHold() {
             −
           </button>
           <div className="target-note">
-            <span className="target-name" data-testid="target-note">
-              {midiToNoteName(target)}
+            <span className="target-name" data-testid="target-note" aria-label={formatMidiLong(target, fmt)}>
+              {formatMidi(target, fmt)}
             </span>
-            <span className="target-hz">{targetHz.toFixed(1)} Hz</span>
+            <span className="target-hz">
+              {targetHz.toFixed(1)} Hz{a4Hz !== 440 && <> · A4 = {a4Hz}</>}
+            </span>
           </div>
           <button className="button icon" onClick={() => changeTarget(target + 1)} aria-label="Raise target by a semitone">
             +
@@ -253,7 +260,7 @@ export function PitchHold() {
         </div>
         {refIsShifted && (
           <p className="muted small center">
-            The piano reference plays {midiToNoteName(intoPianoRange(target))} (same note, nearest piano octave).
+            The piano reference plays {formatMidi(intoPianoRange(target), fmt)} (same note, nearest piano octave).
           </p>
         )}
       </section>
@@ -262,7 +269,8 @@ export function PitchHold() {
         <h2 id="meter-heading" className="visually-hidden">
           Tuning meter
         </h2>
-        <PitchMeter store={store} toleranceCents={TOLERANCE_CENTS[tolerance]} />
+        <PitchMeter store={store} toleranceCents={TOLERANCE_CENTS[tolerance]} format={fmt} a4Hz={a4Hz} />
+        <PitchTrail store={store} toleranceCents={TOLERANCE_CENTS[tolerance]} />
         <div className="hud">
           <div className="hud-timer">
             <span className="hud-value" data-testid="hold-seconds">

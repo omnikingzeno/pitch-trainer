@@ -1,6 +1,7 @@
+import { chordFromNotes } from '../audio/midiInput';
 import type { PianoPlayer } from '../audio/audioPlayer';
 import { CHORD_BY_ID, CHORD_QUALITIES, INVERSION_NAMES, asQuality, makeChordQuestion, type ChordQuestion } from '../audio/chords';
-import { midiToNoteName } from '../audio/pitchMath';
+import { formatMidi } from '../audio/notation';
 import { ChipPicker, EarTabs, QuizCard, StatsTable, toggled } from '../components/QuizCard';
 import { progressStore, useProgress, withAnswer, withSettings, type ChordPlaybackSetting } from '../state/progressStore';
 import { useQuiz } from './useQuiz';
@@ -22,6 +23,7 @@ function chordPlayer(playback: ChordPlaybackSetting) {
 export function ChordQuiz() {
   const progress = useProgress();
   const { qualities, inversions, playback } = progress.settings.chords;
+  const fmt = progress.settings.general;
   const enabled = CHORD_QUALITIES.filter((c) => qualities.includes(c.id)).map((c) => c.id);
 
   const quiz = useQuiz<ChordQuestion>({
@@ -60,13 +62,14 @@ export function ChordQuiz() {
         onStart={() => void quiz.next()}
         onReplay={() => q && void quiz.play(q)}
         onChoose={quiz.choose}
+        midi={{ rule: 'cluster', resolve: (notes) => chordFromNotes(notes, enabled), hint: 'play the chord (any voicing)' }}
         onHear={(id) => q && void quiz.play(asQuality(q, id))}
         feedback={
           q &&
           def && (
             <>
-              It was <strong>{def.name}</strong> on {midiToNoteName(q.root)}
-              {q.inversion > 0 && `, ${INVERSION_NAMES[q.inversion]}`} ({q.notes.map(midiToNoteName).join(' ')}).
+              It was <strong>{def.name}</strong> on {formatMidi(q.root, fmt)}
+              {q.inversion > 0 && `, ${INVERSION_NAMES[q.inversion]}`} ({q.notes.map((n) => formatMidi(n, fmt)).join(' ')}).
             </>
           )
         }

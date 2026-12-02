@@ -6,7 +6,8 @@
  * older document never breaks the app. When storage is unavailable (private
  * mode, quota, disabled) the store keeps working in memory for the session.
  *
- * Concert tuning (a4Hz) is deliberately not in the schema until Phase 3.
+ * Phase 3 added `settings.general` (notation, Sa, concert pitch); older
+ * documents without it simply get the defaults.
  */
 import { useSyncExternalStore } from 'react';
 
@@ -26,7 +27,18 @@ export type KeyModeSetting = 'major' | 'minor';
 export type AnchorSetting = 'cadence' | 'tonic' | 'none';
 export type ChordPlaybackSetting = 'block' | 'arpeggio';
 
+export type NotationSetting = 'western' | 'solfege' | 'sargam';
+export const A4_MIN_HZ = 430;
+export const A4_MAX_HZ = 450;
+
 export interface Settings {
+  general: {
+    notation: NotationSetting;
+    /** Pitch class of Sa for sargam (0 = C). */
+    saPc: number;
+    /** Concert pitch: A4 in Hz, 430–450. */
+    a4Hz: number;
+  };
   intervals: { enabled: number[]; direction: IntervalDirectionSetting };
   noteInKey: {
     /** Tonic pitch class 0–11, or 'random' for a new key every question. */
@@ -67,6 +79,7 @@ export interface Progress {
 
 export function defaultSettings(): Settings {
   return {
+    general: { notation: 'western', saPc: 0, a4Hz: 440 },
     intervals: { enabled: [4, 5, 7, 12], direction: 'ascending' },
     noteInKey: { tonic: 0, mode: 'major', anchor: 'cadence', degrees: [1, 3, 5] },
     chords: { qualities: ['maj', 'min'], inversions: false, playback: 'block' },
@@ -134,11 +147,17 @@ function intList(v: unknown, min: number, max: number, fallback: number[], minLe
 function settings(v: unknown): Settings {
   const d = defaultSettings();
   if (!isObj(v)) return d;
+  const ge = isObj(v.general) ? v.general : {};
   const iv = isObj(v.intervals) ? v.intervals : {};
   const nk = isObj(v.noteInKey) ? v.noteInKey : {};
   const ch = isObj(v.chords) ? v.chords : {};
   const ho = isObj(v.hold) ? v.hold : {};
   return {
+    general: {
+      notation: oneOf(ge.notation, ['western', 'solfege', 'sargam'], d.general.notation),
+      saPc: Number.isInteger(ge.saPc) && (ge.saPc as number) >= 0 && (ge.saPc as number) < 12 ? (ge.saPc as number) : d.general.saPc,
+      a4Hz: Number.isInteger(ge.a4Hz) && (ge.a4Hz as number) >= A4_MIN_HZ && (ge.a4Hz as number) <= A4_MAX_HZ ? (ge.a4Hz as number) : d.general.a4Hz,
+    },
     intervals: {
       enabled: intList(iv.enabled, 1, 12, d.intervals.enabled, 2),
       direction: oneOf(iv.direction, ['ascending', 'descending', 'harmonic', 'mixed'], d.intervals.direction),

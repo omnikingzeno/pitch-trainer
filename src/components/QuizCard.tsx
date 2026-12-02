@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { MidiGestures, type GestureRule } from '../audio/midiInput';
+import { midiStore, useMidi } from '../state/midiStore';
 import type { QuizPhase } from '../modes/useQuiz';
 import type { Tally } from '../state/progressStore';
 
@@ -23,10 +25,67 @@ interface QuizCardProps {
   onChoose: (id: string) => void;
   /** After answering, tapping a choice plays it for comparison. */
   onHear: (id: string) => void;
+  /** Answering on a MIDI keyboard. */
+  midi?: MidiAnswering;
+}
+
+export interface MidiAnswering {
+  rule: GestureRule;
+  /** Map the played notes to a choice id, or null if they match no answer. */
+  resolve: (notes: number[]) => string | null;
+  /** What to play, e.g. "play the two notes". */
+  hint: string;
+}
+
+/** Keys for choices 1–12: 1…9, 0, −, =. */
+export const CHOICE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='] as const;
+
+/** What a key press means for the quiz, or null to let the browser handle it. */
+export function quizKeyAction(
+  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'> & { targetTag?: string; editable?: boolean },
+  phase: QuizCardProps['phase'],
+  choiceCount: number,
+): { kind: 'start' | 'replay' } | { kind: 'choice'; index: number } | null {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.editable) return null;
+  const tag = e.targetTag?.toUpperCase();
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return null;
+  const onButton = tag === 'BUTTON' || tag === 'A';
+  if (phase === 'loading') return null;
+  if (e.key === ' ' && !onButton) return { kind: phase === 'idle' ? 'start' : 'replay' };
+  if (e.key === 'Enter' && !onButton && (phase === 'idle' || phase === 'answered')) return { kind: 'start' };
+  const index = (CHOICE_KEYS as readonly string[]).indexOf(e.key);
+  if (index >= 0 && index < choiceCount && phase !== 'idle') return { kind: 'choice', index };
+  return null;
 }
 
 export function QuizCard(p: QuizCardProps) {
   const correct = p.answer !== null && p.answer === p.correctId;
+  const latest = useRef(p);
+  latest.current = p;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const c = latest.current;
+      const target = e.target as HTMLElement | null;
+      const action = quizKeyAction(
+        { key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, targetTag: target?.tagName, editable: target?.isContentEditable },
+        c.phase,
+        c.choices.length,
+      );
+      if (!action) return;
+      e.preventDefault();
+      if (action.kind === 'start') {
+        if (!c.startDisabled) c.onStart();
+      } else if (action.kind === 'replay') c.onReplay();
+      else if (action.kind === 'choice') {
+        const id = c.choices[action.index].id;
+        if (c.phase === 'answered') c.onHear(id);
+        else c.onChoose(id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   return (
     <section className="card quiz-card" aria-labelledby="quiz-heading">
       <h2 id="quiz-heading" className="visually-hidden">
@@ -63,6 +122,11 @@ export function QuizCard(p: QuizCardProps) {
                   onClick={() => (p.phase === 'answered' ? p.onHear(c.id) : p.onChoose(c.id))}
                   disabled={p.phase === 'loading'}
                 >
+                  {CHOICE_KEYS[p.choices.indexOf(c)] && (
+                    <kbd className="answer-key" aria-hidden="true">
+                      {CHOICE_KEYS[p.choices.indexOf(c)]}
+                    </kbd>
+                  )}
                   <span className="answer-short">{c.short}</span>
                   <span className="answer-name">{c.name}</span>
                   {state === 'correct' && <span className="answer-mark">✓ correct</span>}
@@ -80,6 +144,10 @@ export function QuizCard(p: QuizCardProps) {
         </>
       )}
       {p.error && <p className="banner">{p.error}</p>}
+      {p.midi && <MidiPanel {...p} midi={p.midi} />}
+      <p className="muted small center keys-hint">
+        Keyboard: <kbd>1</kbd>–<kbd>9</kbd> answer · <kbd>Space</kbd> {p.phase === 'idle' ? 'start' : 'replay'} · <kbd>Enter</kbd> next
+      </p>
       {p.session.attempts > 0 && (
         <p className="score center" data-testid="quiz-score">
           {p.session.correct} / {p.session.attempts} correct
@@ -177,4 +245,74 @@ export function ChipPicker<T extends string | number>({
 export function toggled<T>(list: readonly T[], value: T, sort?: (a: T, b: T) => number): T[] {
   const next = list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
   return sort ? next.sort(sort) : next;
+}
+
+/** MIDI keyboard connection and gesture → answer wiring for one quiz. */
+function MidiPanel(p: QuizCardProps & { midi: MidiAnswering }) {
+  const midi = useMidi();
+  const [note, setNote] = useState<string | null>(null);
+  const latest = useRef(p);
+  latest.current = p;
+
+  useEffect(() => {
+    if (midi.status !== 'on') return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const gestures = new MidiGestures(latest.current.midi.rule, (notes) => {
+      const c = latest.current;
+      if (c.phase === 'idle' || c.phase === 'loading') return;
+      const id = c.midi.resolve(notes);
+      if (id === null || !c.choices.some((x) => x.id === id)) {
+        setNote('That doesn’t match any of the answers. Try again.');
+        return;
+      }
+      setNote(null);
+      if (c.phase === 'answered') c.onHear(id);
+      else c.onChoose(id);
+    });
+    const off = midiStore.onNote((n) => {
+      const now = performance.now();
+      gestures.noteOn(n, now);
+      const due = gestures.dueAt;
+      if (due !== null) {
+        clearTimeout(timer);
+        timer = setTimeout(() => gestures.flush(performance.now()), Math.max(0, due - now) + 5);
+      }
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [midi.status, p.midi.rule]);
+
+  if (!midi.supported) return null;
+  return (
+    <div className="midi-panel center" data-testid="midi-panel">
+      {midi.status === 'on' ? (
+        <p className="small">
+          🎹{' '}
+          {midi.inputs.length ? (
+            <>
+              <strong>{midi.inputs.join(', ')}</strong>: {p.midi.hint} to answer.
+            </>
+          ) : (
+            'MIDI is on. Plug in a keyboard to answer with it.'
+          )}{' '}
+          <button className="link-button" onClick={() => midiStore.disconnect()}>
+            Turn off
+          </button>
+        </p>
+      ) : (
+        <button className="button small-button" onClick={() => void midiStore.connect()} disabled={midi.status === 'connecting'}>
+          🎹 {midi.status === 'connecting' ? 'Connecting…' : 'Answer with a MIDI keyboard'}
+        </button>
+      )}
+      {midi.status === 'denied' && <p className="banner">MIDI access was blocked. Allow MIDI devices for this site in your browser settings.</p>}
+      {midi.status === 'error' && <p className="banner">Could not open MIDI: {midi.error}</p>}
+      {note && (
+        <p className="muted small" role="status">
+          {note}
+        </p>
+      )}
+    </div>
+  );
 }

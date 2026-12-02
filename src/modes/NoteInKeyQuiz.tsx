@@ -1,16 +1,18 @@
+import { degreeFromNote } from '../audio/midiInput';
 import type { PianoPlayer } from '../audio/audioPlayer';
 import {
   DEGREES,
   asDegree,
+  degreeSyllable,
   keyName,
   makeKeyQuestion,
-  pretty,
   progressKey,
   spelledScale,
   type Anchor,
   type KeyMode,
   type KeyQuestion,
 } from '../audio/noteInKey';
+import { formatSpelled } from '../audio/notation';
 import { ChipPicker, EarTabs, QuizCard, StatsTable, toggled } from '../components/QuizCard';
 import { progressStore, useProgress, withAnswer, withSettings } from '../state/progressStore';
 import { useQuiz } from './useQuiz';
@@ -33,6 +35,8 @@ const TONIC_OPTIONS = Array.from({ length: 12 }, (_, pc) => pc);
 export function NoteInKeyQuiz() {
   const progress = useProgress();
   const s = progress.settings.noteInKey;
+  const fmt = { notation: progress.settings.general.notation, saPc: progress.settings.general.saPc };
+  const syl = (mode: KeyMode, degree: number) => degreeSyllable(mode, degree, fmt);
 
   const quiz = useQuiz<KeyQuestion>({
     make: (prev) => makeKeyQuestion(s, Math.random, prev),
@@ -51,7 +55,7 @@ export function NoteInKeyQuiz() {
   const degrees = DEGREES[s.mode];
   const choices = degrees
     .filter((d) => s.degrees.includes(d.degree))
-    .map((d) => ({ id: String(d.degree), short: d.label, name: d.solfege }));
+    .map((d) => ({ id: String(d.degree), short: d.label, name: syl(s.mode, d.degree).short }));
   const answerDef = q && DEGREES[q.mode][q.degree - 1];
 
   return (
@@ -66,7 +70,7 @@ export function NoteInKeyQuiz() {
 
       {q && quiz.phase !== 'idle' && (
         <p className="key-badge center" data-testid="active-key">
-          Key: <strong>{keyName(q.tonic, q.mode)}</strong>
+          Key: <strong>{keyName(q.tonic, q.mode, fmt)}</strong>
         </p>
       )}
 
@@ -82,6 +86,11 @@ export function NoteInKeyQuiz() {
         onStart={() => void quiz.next()}
         onReplay={() => q && void quiz.play(q)}
         onChoose={quiz.choose}
+        midi={{
+          rule: 'one',
+          resolve: (notes) => (q ? degreeFromNote(notes[0], q.tonic, q.mode) : null),
+          hint: 'play the note (any octave)',
+        }}
         onHear={(id) => q && void quiz.play({ ...asDegree(q, Number(id)), anchor: [] })}
         feedback={
           q &&
@@ -89,9 +98,10 @@ export function NoteInKeyQuiz() {
             <>
               It was{' '}
               <strong>
-                {answerDef.label} ({answerDef.solfege})
+                {answerDef.label} ({syl(q.mode, q.degree).long})
               </strong>
-              : {pretty(spelledScale(q.tonic, q.mode)[q.degree - 1])} in {keyName(q.tonic, q.mode)}.
+              {fmt.notation === 'sargam' ? ' ' : `: ${formatSpelled(spelledScale(q.tonic, q.mode)[q.degree - 1], fmt)} `}
+              in {keyName(q.tonic, q.mode, fmt)}.
             </>
           )
         }
@@ -109,7 +119,7 @@ export function NoteInKeyQuiz() {
               <option value="random">New key every question</option>
               {TONIC_OPTIONS.map((pc) => (
                 <option key={pc} value={pc}>
-                  {keyName(pc, s.mode)}
+                  {keyName(pc, s.mode, fmt)}
                 </option>
               ))}
             </select>
@@ -132,7 +142,7 @@ export function NoteInKeyQuiz() {
         </div>
         <ChipPicker
           legend="Scale degrees to practise (pick at least two)"
-          options={degrees.map((d) => ({ value: d.degree, label: `${d.label} ${d.solfege}` }))}
+          options={degrees.map((d) => ({ value: d.degree, label: `${d.label} ${syl(s.mode, d.degree).short}` }))}
           selected={s.degrees}
           onToggle={(v) => setSettings({ degrees: toggled(s.degrees, v, (a, b) => a - b) })}
         />
@@ -140,7 +150,7 @@ export function NoteInKeyQuiz() {
           caption={`Your accuracy in ${s.mode} keys (saved on this device)`}
           rows={degrees.map((d) => ({
             id: String(d.degree),
-            label: `${d.label} ${d.solfege}`,
+            label: `${d.label} ${syl(s.mode, d.degree).short}`,
             tally: progress.notesInKey[progressKey(s.mode, d.degree)],
           }))}
         />

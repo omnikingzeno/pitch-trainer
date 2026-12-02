@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { absCentsToHz, nearestNote } from '../audio/pitchMath';
+import { DEFAULT_FORMAT, formatMidi, type NoteFormat } from '../audio/notation';
+import { A4_HZ, absCentsToHz, nearestNote } from '../audio/pitchMath';
 import type { PitchStatus } from '../audio/scoringEngine';
 import type { PitchStore } from '../state/pitchStore';
 
@@ -17,6 +18,10 @@ const STATUS_TEXT: Record<PitchStatus, { symbol: string; label: string }> = {
 interface Props {
   store: PitchStore;
   toleranceCents: number;
+  /** Note-name notation for "You're singing". */
+  format?: NoteFormat;
+  /** Concert pitch used to name the sung note. */
+  a4Hz?: number;
 }
 
 /**
@@ -24,7 +29,10 @@ interface Props {
  * numeric cents and a text label all carry the same information, so color is
  * never the only cue. Driven by requestAnimationFrame: zero React renders per frame.
  */
-export function PitchMeter({ store, toleranceCents }: Props) {
+export function PitchMeter({ store, toleranceCents, format = DEFAULT_FORMAT, a4Hz = A4_HZ }: Props) {
+  // Read by the rAF loop without restarting it.
+  const naming = useRef({ format, a4Hz });
+  naming.current = { format, a4Hz };
   const root = useRef<HTMLDivElement>(null);
   const needle = useRef<HTMLDivElement>(null);
   const center = useRef<HTMLDivElement>(null);
@@ -56,7 +64,8 @@ export function PitchMeter({ store, toleranceCents }: Props) {
       text(label.current, STATUS_TEXT[status].label);
       text(cents.current, shown === null ? '' : `${shown >= 0 ? '+' : '−'}${Math.abs(shown).toFixed(0)}¢`);
       const abs = snap?.output.pitch.displayAbsCents ?? null;
-      text(sung.current, abs === null ? '' : nearestNote(absCentsToHz(abs)).name);
+      const { format: f, a4Hz: a4 } = naming.current;
+      text(sung.current, abs === null ? '' : formatMidi(nearestNote(absCentsToHz(abs), a4).midi, f));
 
       if (needle.current) {
         needle.current.style.transform = pos(err ?? 0);

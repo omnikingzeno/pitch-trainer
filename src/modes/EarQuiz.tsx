@@ -1,5 +1,6 @@
+import { intervalFromNotes } from '../audio/midiInput';
 import { INTERVALS, makeQuestion, playbackOrder, type DirectionSetting, type IntervalQuestion } from '../audio/intervals';
-import { midiToNoteName } from '../audio/pitchMath';
+import { formatMidi } from '../audio/notation';
 import { ChipPicker, EarTabs, QuizCard, StatsTable, toggled } from '../components/QuizCard';
 import { progressStore, useProgress, withAnswer, withSettings } from '../state/progressStore';
 import { useQuiz } from './useQuiz';
@@ -18,6 +19,7 @@ function playInterval(piano: import('../audio/audioPlayer').PianoPlayer, q: Inte
 export function EarQuiz() {
   const progress = useProgress();
   const { enabled, direction } = progress.settings.intervals;
+  const fmt = progress.settings.general;
 
   const quiz = useQuiz<IntervalQuestion>({
     make: (prev) => makeQuestion(enabled, direction, Math.random, prev),
@@ -58,11 +60,12 @@ export function EarQuiz() {
         onStart={() => void quiz.next()}
         onReplay={() => q && void quiz.play(q)}
         onChoose={quiz.choose}
+        midi={{ rule: 'two', resolve: intervalFromNotes, hint: 'play the two notes' }}
         onHear={(id) => q && void quiz.play({ ...q, semitones: Number(id), high: q.low + Number(id) })}
         feedback={
           q && (
             <>
-              It was a <strong>{INTERVALS[q.semitones - 1].name}</strong> ({midiToNoteName(q.low)}–{midiToNoteName(q.high)},{' '}
+              It was a <strong>{INTERVALS[q.semitones - 1].name}</strong> ({formatMidi(q.low, fmt)}–{formatMidi(q.high, fmt)},{' '}
               {q.direction}).
             </>
           )

@@ -53,6 +53,11 @@ export class PianoPlayer {
     this.ready = this.sampler.load.then(() => undefined);
   }
 
+  /** Retune every following note so A4 sounds at `a4Hz` (samples are A4 = 440 Hz). */
+  setConcertPitch(a4Hz: number): void {
+    this.sampler.setDetune(1200 * Math.log2(a4Hz / 440));
+  }
+
   /** Play notes together (a chord or harmonic interval). */
   playTogether(midis: readonly number[], startSec: number, durationSec: number, velocity = 90): ScheduledPlayback {
     const d = Math.min(durationSec, MAX_NOTE_SECONDS);

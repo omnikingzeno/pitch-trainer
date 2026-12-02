@@ -4,6 +4,7 @@
  */
 import { Key } from 'tonal';
 import { PIANO_HIGH_MIDI, PIANO_LOW_MIDI } from './audioPlayer';
+import { DEFAULT_FORMAT, SARGAM, SARGAM_LONG, formatSpelled, type NoteFormat } from './notation';
 
 export type KeyMode = 'major' | 'minor';
 export type Anchor = 'cadence' | 'tonic' | 'none';
@@ -52,8 +53,24 @@ export function tonicName(tonic: number, mode: KeyMode): string {
   return (mode === 'major' ? MAJOR_TONICS : MINOR_TONICS)[((tonic % 12) + 12) % 12];
 }
 
-export function keyName(tonic: number, mode: KeyMode): string {
-  return `${pretty(tonicName(tonic, mode))} ${mode}`;
+/** Hindustani thaat with the same notes as each mode. */
+export const THAAT: Record<KeyMode, string> = { major: 'Bilawal', minor: 'Asavari' };
+
+/** "D major", "Re major" or, in sargam, "Bilawal, Sa = D". */
+export function keyName(tonic: number, mode: KeyMode, f: NoteFormat = DEFAULT_FORMAT): string {
+  const t = tonicName(tonic, mode);
+  if (f.notation === 'sargam') return `${THAAT[mode]}, Sa = ${pretty(t)}`;
+  return `${formatSpelled(t, f)} ${mode}`;
+}
+
+/** Answer-button syllable for a scale degree: movable-do, or sargam with Sa on the tonic. */
+export function degreeSyllable(mode: KeyMode, degree: number, f: NoteFormat = DEFAULT_FORMAT): { short: string; long: string } {
+  if (f.notation === 'sargam') {
+    const step = SCALE_STEPS[mode][degree - 1];
+    return { short: SARGAM[step], long: SARGAM_LONG[step] };
+  }
+  const d = DEGREES[mode][degree - 1];
+  return { short: d.solfege, long: d.solfege };
 }
 
 /** Spelled scale (tonal), e.g. D major → D E F# G A B C#. */

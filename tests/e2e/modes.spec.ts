@@ -70,9 +70,21 @@ test('Hold the Note scores a fake A3 voice as in tune and runs the hold timer', 
       .poll(async () => Number(await page.getByTestId('hold-seconds').textContent()), { timeout: 10_000 })
       .toBeGreaterThanOrEqual(1.5);
 
+    // The pitch-history canvas draws the trail in the accent colour (#2856d9).
+    await expect
+      .poll(() =>
+        page.getByTestId('pitch-trail').evaluate((c: HTMLCanvasElement) => {
+          const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 40) < 30 && Math.abs(d[i + 1] - 86) < 30 && Math.abs(d[i + 2] - 217) < 30 && d[i + 3] > 200) n++;
+          return n;
+        }),
+      )
+      .toBeGreaterThan(200);
+
     // Raise the target a semitone: the same voice is now ~100¢ flat.
     await page.getByRole('button', { name: 'Raise target by a semitone' }).click();
-    await expect(page.getByTestId('target-note')).toHaveText('A#3');
+    await expect(page.getByTestId('target-note')).toHaveText('A♯3');
     await expect(meter).toHaveAttribute('data-status', 'flat', { timeout: 10_000 });
     await expect(page.locator('.meter-label')).toHaveText('Higher');
     await expect(page.locator('.meter-symbol')).toHaveText('▲');

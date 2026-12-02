@@ -5,10 +5,11 @@ import { EarQuiz } from './modes/EarQuiz';
 import { MicCheck } from './modes/MicCheck';
 import { NoteInKeyQuiz } from './modes/NoteInKeyQuiz';
 import { PitchHold } from './modes/PitchHold';
+import { SettingsPage } from './modes/SettingsPage';
 import { progressStore, totals, useProgress, type Tally } from './state/progressStore';
 import { APP_VERSION } from './version';
 
-type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold' | 'check';
+type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold' | 'check' | 'settings';
 
 const ROUTES: Record<string, Route> = {
   '': 'home',
@@ -18,6 +19,7 @@ const ROUTES: Record<string, Route> = {
   '#/ear/chords': 'ear-chords',
   '#/hold': 'hold',
   '#/check': 'check',
+  '#/settings': 'settings',
 };
 const debugHref = `${import.meta.env.BASE_URL}debug/`;
 
@@ -51,6 +53,9 @@ export function App() {
           <a href="#/hold" aria-current={route === 'hold' ? 'page' : undefined}>
             Hold the Note
           </a>
+          <a href="#/settings" aria-current={route === 'settings' ? 'page' : undefined} aria-label="Settings" title="Settings">
+            ⚙
+          </a>
         </div>
       </nav>
       <main className="page">
@@ -60,6 +65,7 @@ export function App() {
         {route === 'ear-chords' && <ChordQuiz />}
         {route === 'hold' && <PitchHold />}
         {route === 'check' && <MicCheck />}
+        {route === 'settings' && <SettingsPage />}
         <footer className="page-footer">
           v{APP_VERSION} · MIT licensed · <a href="#/check">Mic check</a> · <a href={debugHref}>Debug Capture</a>
           <br />

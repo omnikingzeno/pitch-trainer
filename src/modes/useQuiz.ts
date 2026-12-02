@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { resumeAudio } from '../audio/audioContext';
 import { PianoPlayer } from '../audio/audioPlayer';
 import { setAudioSessionType } from '../audio/micSession';
+import { progressStore } from '../state/progressStore';
 
 export type QuizPhase = 'idle' | 'loading' | 'asking' | 'answered';
 
@@ -38,6 +39,7 @@ export function useQuiz<Q>(opts: QuizOptions<Q>) {
     piano.current ??= new PianoPlayer(ctx);
     await piano.current.ready;
     piano.current.stopAll();
+    piano.current.setConcertPitch(progressStore.getSnapshot().settings.general.a4Hz);
     latest.current.play(piano.current, q);
   }, []);
 
