@@ -1,8 +1,9 @@
 name: Deploy to GitHub Pages
 
+# Manual only: GitHub Pages on a private repository needs a paid plan. Run it
+# from the Actions tab once Pages is enabled (Settings → Pages → GitHub Actions),
+# or restore `push: branches: [main]` to deploy on every push.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

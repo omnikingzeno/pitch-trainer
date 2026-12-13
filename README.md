@@ -129,7 +129,8 @@ npm run test:e2e     # real-browser worklet smoke test against vite build + prev
 ```
 
 Set `BASE_PATH=/your-repo-name/` when building for a GitHub Pages repo with a different name. The deploy workflow
-does this automatically.
+does this automatically. It runs only when started by hand (Actions → Deploy to GitHub Pages → Run workflow), because
+Pages on a private repository needs a paid GitHub plan; CI runs on every push and pull request.
 
 > Microphone access requires a secure context: `localhost` or HTTPS. To test on a phone, use the deployed GitHub
 > Pages URL (or an HTTPS tunnel to your dev server).
