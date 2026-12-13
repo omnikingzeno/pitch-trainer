@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import basicSsl from '@vitejs/plugin-basic-ssl';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
@@ -12,10 +13,16 @@ const root = fileURLToPath(new URL('.', import.meta.url));
  */
 const PAGES_BASE = process.env.BASE_PATH ?? '/pitch-trainer/';
 
-export default defineConfig(({ command, isPreview }) => ({
+/**
+ * `npm run phone`: serve the production build over HTTPS on the local network
+ * (self-signed certificate) so a phone on the same Wi-Fi can use the mic,
+ * which browsers only allow on secure origins. Off in every other mode.
+ */
+export default defineConfig(({ command, isPreview, mode }) => ({
   // Dev server at '/', production build and `vite preview` at the Pages base.
   base: command === 'build' || isPreview ? PAGES_BASE : '/',
   plugins: [
+    mode === 'phone' && basicSsl({ name: 'pitch-trainer-local' }),
     react(),
     VitePWA({
       // An update waits until the user accepts it, then every tab reloads onto

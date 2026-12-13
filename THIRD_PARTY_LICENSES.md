@@ -56,5 +56,10 @@ annotations into `tests/fixtures/vocadito/` (git-ignored). It is used only by
 
 ### Debug Capture donations
 
-None yet. CC0 clips donated via the Debug Capture page (`"license": "CC0-1.0"` in the clip's JSON metadata) will be
-added to `tests/fixtures/vocals/`.
+CC0 clips donated via the Debug Capture page (`"license": "CC0-1.0"` in the clip's JSON metadata) live in
+`tests/fixtures/vocals/` and are checked by `tests/donatedVocals.test.ts`. They are dedicated to the public domain
+(CC0 1.0 Universal); no attribution is required.
+
+| Clip | Device | Content |
+| --- | --- | --- |
+| `android-builtin-mic-c3` | Android phone, Chrome, built-in mic | ~1.4 s of room noise, then a held C3 |

@@ -132,8 +132,10 @@ Set `BASE_PATH=/your-repo-name/` when building for a GitHub Pages repo with a di
 does this automatically. It runs only when started by hand (Actions → Deploy to GitHub Pages → Run workflow), because
 Pages on a private repository needs a paid GitHub plan; CI runs on every push and pull request.
 
-> Microphone access requires a secure context: `localhost` or HTTPS. To test on a phone, use the deployed GitHub
-> Pages URL (or an HTTPS tunnel to your dev server).
+> Microphone access requires a secure context: `localhost` or HTTPS. To test on a phone on the same Wi-Fi, run
+> `npm run phone`: it builds the app and serves it over HTTPS with a self-signed certificate at the "Network" address
+> it prints (e.g. `https://192.168.0.10:4173/pitch-trainer/`). Accept the certificate warning once on the phone. The
+> service worker does not register on a self-signed certificate, so offline mode is not available that way.
 
 > Playwright's Windows WebKit build has no Web Audio, so the WebKit worklet test is skipped locally on Windows. It
 > runs in CI on Linux.
