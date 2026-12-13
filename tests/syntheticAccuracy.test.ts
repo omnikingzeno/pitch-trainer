@@ -13,6 +13,11 @@ import {
 } from './helpers/signals';
 
 const SAMPLE_RATES = [44100, 48000] as const;
+/**
+ * Each sweep runs all 69 notes E1–C7 through the DSP core: 3–4 s on a fast
+ * desktop, more on a shared CI runner, so Vitest's 5 s default is too tight.
+ */
+const SWEEP_TIMEOUT_MS = 60_000;
 const HOPS = [512, 1024] as const;
 
 function maxAbsCentsError(frames: { frequencyHz: number }[], refHz: number): number {
@@ -38,7 +43,7 @@ describe('clean pitch sweep across the full singing range E1–C7 (±2 cents)', 
             for (const f of frames) expect(f.clarity, midiToNoteName(midi)).toBeGreaterThan(0.9);
             expect(maxAbsCentsError(frames, hz), midiToNoteName(midi)).toBeLessThanOrEqual(2);
           }
-        });
+        }, SWEEP_TIMEOUT_MS);
       }
     }
   }
