@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { forEachRecent, type PitchStore } from '../state/pitchStore';
 
 const WINDOW_MS = 5000;
@@ -10,6 +10,8 @@ const GAP_MS = 60;
 interface Props {
   store: PitchStore;
   toleranceCents: number;
+  /** What the thick line means here; defaults to the singing wording. */
+  scoreKey?: ReactNode;
 }
 
 /**
@@ -18,7 +20,7 @@ interface Props {
  * Up is sharp, down is flat; the shaded band is the tolerance. Canvas drawn
  * from requestAnimationFrame, so React never renders per frame.
  */
-export function PitchTrail({ store, toleranceCents }: Props) {
+export function PitchTrail({ store, toleranceCents, scoreKey = 'the steadied pitch that is scored' }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const tol = useRef(toleranceCents);
   tol.current = toleranceCents;
@@ -110,7 +112,7 @@ export function PitchTrail({ store, toleranceCents }: Props) {
       </div>
       <figcaption className="muted small">
         Last 5 seconds: <span className="trail-key raw">thin</span> = your pitch moment to moment (vibrato shows as waves),{' '}
-        <span className="trail-key score">thick</span> = the steadied pitch that is scored. Shaded band = tolerance.
+        <span className="trail-key score">thick</span> = {scoreKey}. Shaded band = tolerance.
       </figcaption>
     </figure>
   );

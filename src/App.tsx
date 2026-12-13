@@ -6,10 +6,11 @@ import { MicCheck } from './modes/MicCheck';
 import { NoteInKeyQuiz } from './modes/NoteInKeyQuiz';
 import { PitchHold } from './modes/PitchHold';
 import { SettingsPage } from './modes/SettingsPage';
+import { TunerMode } from './modes/TunerMode';
 import { progressStore, totals, useProgress, type Tally } from './state/progressStore';
 import { APP_VERSION } from './version';
 
-type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold' | 'check' | 'settings';
+type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold' | 'tuner' | 'check' | 'settings';
 
 const ROUTES: Record<string, Route> = {
   '': 'home',
@@ -18,6 +19,7 @@ const ROUTES: Record<string, Route> = {
   '#/ear/key': 'ear-key',
   '#/ear/chords': 'ear-chords',
   '#/hold': 'hold',
+  '#/tuner': 'tuner',
   '#/check': 'check',
   '#/settings': 'settings',
 };
@@ -53,6 +55,9 @@ export function App() {
           <a href="#/hold" aria-current={route === 'hold' ? 'page' : undefined}>
             Hold the Note
           </a>
+          <a href="#/tuner" aria-current={route === 'tuner' ? 'page' : undefined}>
+            Tuner
+          </a>
           <a href="#/settings" aria-current={route === 'settings' ? 'page' : undefined} aria-label="Settings" title="Settings">
             ⚙
           </a>
@@ -64,6 +69,7 @@ export function App() {
         {route === 'ear-key' && <NoteInKeyQuiz />}
         {route === 'ear-chords' && <ChordQuiz />}
         {route === 'hold' && <PitchHold />}
+        {route === 'tuner' && <TunerMode />}
         {route === 'check' && <MicCheck />}
         {route === 'settings' && <SettingsPage />}
         <footer className="page-footer">
@@ -106,6 +112,14 @@ function Home() {
           <h2>Hold the Note</h2>
           <p>Sing a target note and keep it steady. A live meter shows whether you’re flat, sharp or in tune.</p>
           <span className="mode-card-cta">Start singing →</span>
+        </a>
+        <a className="card mode-card" href="#/tuner">
+          <span className="mode-card-icon" aria-hidden="true">
+            🎸
+          </span>
+          <h2>Tuner</h2>
+          <p>Tune a guitar, bass, ukulele, violin, viola or cello, or any instrument note by note.</p>
+          <span className="mode-card-cta">Open the tuner →</span>
         </a>
       </div>
 

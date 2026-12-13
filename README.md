@@ -28,7 +28,7 @@ never runs with a new bundle.
 
 **Settings** (`#/settings`, ⚙ in the nav): note names in Western (C D E), fixed-do solfège (Do Re Mi) or Indian sargam
 (Sa Re Ga, with a chosen Sa, komal/tivra marks and dots for the lower and upper octaves), and concert pitch from
-A4 = 430 to 450 Hz. Concert pitch retunes the piano, Hold the Note targets and the meter. In Note in Key, sargam puts
+A4 = 430 to 450 Hz. Concert pitch retunes the piano, Hold the Note targets, the meter and the tuner. In Note in Key, sargam puts
 Sa on the key's tonic and names the key by its thaat (Bilawal for major, Asavari for minor).
 
 **Keyboard and MIDI:** in every Ear Training track, <kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd>, <kbd>-</kbd>,
@@ -36,7 +36,7 @@ Sa on the key's tonic and names the key by its thaat (Bilawal for major, Asavari
 goes next. With a MIDI keyboard (Web MIDI: Chrome, Edge, Firefox), play the answer instead: the two notes of an
 interval, the note in the key (any octave), or the chord in any voicing.
 
-**Pitch history:** Hold the Note shows the last 5 seconds as a scrolling trace under the meter: the instant pitch
+**Pitch history:** Hold the Note and the tuner show the last 5 seconds as a scrolling trace under the meter: the instant pitch
 (vibrato visible) and the steadied pitch that is scored, over the tolerance band.
 
 **Mic check** (`#/check`): an optional 10-second diagnostic, never required to sing. Stay quiet, say “test, test,
@@ -49,6 +49,11 @@ that is then discarded.
 needle position, ▲/●/▼ and a cent value. You also get Beginner/Standard/Pro tolerance, any-octave scoring, a piano
 reference with a half-duplex mic lock, a headphone drone, and a strict instantaneous mode.
 
+**Tuner** (`#/tuner`): tune an instrument from its sound. Chromatic (nearest note) or a preset for guitar, bass
+guitar, ukulele, violin, viola or cello, which tunes to the nearest open string, however far off, or to one string you
+pick. ±5¢ counts as in tune; the note only changes when another is clearly closer, so it does not flicker at the
+boundary, and the last note stays on screen as a plucked string fades. Follows the concert pitch and notation settings.
+
 | Piece | File |
 | ----- | ---- |
 | DSP core (clip/flat-top detector, 35 Hz HPF, 3 kHz LPF, zero-allocation MPM) shared by worklet & tests | `src/audio/dspCore.ts`, `mpm.ts`, `biquad.ts` |
@@ -59,18 +64,19 @@ reference with a half-duplex mic lock, a headphone drone, and a strict instantan
 | Tolerance tiers, octave folding, hold timer with retroactive credit | `src/audio/scoringEngine.ts` |
 | Per-frame pipeline (lock → noise → gate → guards → tracker) | `src/audio/pitchPipeline.ts` |
 | Piano (smplr, local samples) + additive drone | `src/audio/audioPlayer.ts` |
-| rAF tuning meter (zero React renders per frame) | `src/components/PitchMeter.tsx` |
-| Modes | `src/modes/EarQuiz.tsx`, `NoteInKeyQuiz.tsx`, `ChordQuiz.tsx`, `PitchHold.tsx` (shared round logic in `useQuiz.ts`) |
+| rAF tuning meters (zero React renders per frame) | `src/components/PitchMeter.tsx`, `TunerMeter.tsx` |
+| Tuner note and string choice | `src/audio/tuner.ts` |
+| Modes | `src/modes/EarQuiz.tsx`, `NoteInKeyQuiz.tsx`, `ChordQuiz.tsx`, `PitchHold.tsx`, `TunerMode.tsx` (shared round logic in `useQuiz.ts`) |
 | Note-in-Key cadences and voice leading, chord voicings | `src/audio/noteInKey.ts`, `src/audio/chords.ts` |
 | Saved progress and settings | `src/state/progressStore.ts` |
 | Service-worker update prompt | `src/components/UpdatePrompt.tsx` |
 | Debug Capture (Milestone 0) | `/debug/` |
 
-**Tests:** about 150 Vitest tests (E1–C7 accuracy sweep; 5/6/7 Hz vibrato seeding across six phases; clicks, octave
+**Tests:** about 200 Vitest tests (E1–C7 accuracy sweep; 5/6/7 Hz vibrato seeding across six phases; clicks, octave
 bursts, grace dropouts, step lag, hop switching; hum and drone rejection; playback lock; cadence voice leading and
 chord voicings in every key; progress-document validation), plus Playwright: bundled worklet smoke test, sample
 decoding, a round of each Ear Training track with saved settings and accuracy, Hold the Note (including a saved
-personal best) and Debug Capture with a fake microphone, and the service worker's scope, precache and a full offline
+personal best), the tuner and Debug Capture with a fake microphone, and the service worker's scope, precache and a full offline
 reload.
 
 **Real-voice regression** (`tests/realVoiceRegression.test.ts`): the full pipeline runs on all 40

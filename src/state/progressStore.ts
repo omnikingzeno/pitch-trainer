@@ -6,8 +6,8 @@
  * older document never breaks the app. When storage is unavailable (private
  * mode, quota, disabled) the store keeps working in memory for the session.
  *
- * Phase 3 added `settings.general` (notation, Sa, concert pitch); older
- * documents without it simply get the defaults.
+ * Phase 3 added `settings.general` (notation, Sa, concert pitch) and
+ * `settings.tuner`; older documents without them simply get the defaults.
  */
 import { useSyncExternalStore } from 'react';
 
@@ -50,6 +50,8 @@ export interface Settings {
   };
   chords: { qualities: string[]; inversions: boolean; playback: ChordPlaybackSetting };
   hold: { voiceType: string; tolerance: ToleranceSetting; octaveAgnostic: boolean; strict: boolean };
+  /** Instrument preset id (INSTRUMENTS in audio/tuner.ts); unknown ids fall back to chromatic. */
+  tuner: { instrument: string };
 }
 
 /** Last Mic check result (environment, not progress: kept on reset). */
@@ -84,6 +86,7 @@ export function defaultSettings(): Settings {
     noteInKey: { tonic: 0, mode: 'major', anchor: 'cadence', degrees: [1, 3, 5] },
     chords: { qualities: ['maj', 'min'], inversions: false, playback: 'block' },
     hold: { voiceType: 'baritone', tolerance: 'standard', octaveAgnostic: true, strict: false },
+    tuner: { instrument: 'chromatic' },
   };
 }
 
@@ -152,6 +155,7 @@ function settings(v: unknown): Settings {
   const nk = isObj(v.noteInKey) ? v.noteInKey : {};
   const ch = isObj(v.chords) ? v.chords : {};
   const ho = isObj(v.hold) ? v.hold : {};
+  const tu = isObj(v.tuner) ? v.tuner : {};
   return {
     general: {
       notation: oneOf(ge.notation, ['western', 'solfege', 'sargam'], d.general.notation),
@@ -181,6 +185,9 @@ function settings(v: unknown): Settings {
       tolerance: oneOf(ho.tolerance, ['beginner', 'standard', 'pro'], d.hold.tolerance),
       octaveAgnostic: typeof ho.octaveAgnostic === 'boolean' ? ho.octaveAgnostic : d.hold.octaveAgnostic,
       strict: typeof ho.strict === 'boolean' ? ho.strict : d.hold.strict,
+    },
+    tuner: {
+      instrument: typeof tu.instrument === 'string' && KEY_RE.test(tu.instrument) ? tu.instrument : d.tuner.instrument,
     },
   };
 }

@@ -417,6 +417,28 @@ summary {
   gap: 4px;
 }
 
+.topnav a {
+  white-space: nowrap;
+}
+
+/* Phones: brand on its own row, the links in one row beneath it. */
+@media (max-width: 560px) {
+  .topnav {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding: 6px 10px;
+  }
+
+  .topnav-links {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .topnav a {
+    padding: 6px 8px;
+  }
+}
+
 .page-footer a {
   color: inherit;
 }
@@ -1115,4 +1137,75 @@ kbd {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* ---------------------------------------------------------------------------
+   Tuner
+   --------------------------------------------------------------------------- */
+
+.tuner-instrument {
+  max-width: 320px;
+  margin: 0 auto 12px;
+}
+
+.tuner-strings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tuner-string {
+  min-width: 52px;
+  justify-content: center;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.tuner-string[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* The string currently being tuned (auto-picked or locked). */
+.tuner-string[data-current='true'] {
+  outline: 2px solid var(--meter-color, var(--ok));
+  outline-offset: 2px;
+}
+
+.tuner-readout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.tuner-note {
+  font-size: 4rem;
+  font-weight: 800;
+  line-height: 1.05;
+  min-width: 2.5ch;
+  text-align: center;
+  color: var(--meter-color);
+}
+
+.tuner-meter[data-status='silent'] .tuner-note,
+.tuner-meter[data-status='silent'] .tuner-numbers {
+  opacity: 0.45;
+}
+
+.tuner-numbers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 6.5em;
+}
+
+.tuner-hz {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.9rem;
 }
