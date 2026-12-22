@@ -1,9 +1,12 @@
 name: Deploy to GitHub Pages
 
-# Manual only: GitHub Pages on a private repository needs a paid plan. Run it
-# from the Actions tab once Pages is enabled (Settings → Pages → GitHub Actions),
-# or restore `push: branches: [main]` to deploy on every push.
+# Runs when CI finishes on main, and deploys only if it passed. It can also be
+# started by hand from the Actions tab.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,9 +20,16 @@ concurrency:
 
 jobs:
   build:
+    # `event == 'push'` keeps out pull requests, whose branch may also be called main.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The exact commit CI tested (or the chosen branch when run by hand).
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/setup-node@v4
         with:
