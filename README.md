@@ -3,6 +3,8 @@
 A free, open-source web app for training your ear and your voice, with a built-in instrument tuner. Everything runs in
 your browser: there are no accounts and no uploads.
 
+**[Try it now](https://omnikingzeno.github.io/pitch-trainer/)** on your phone or computer.
+
 ## Features
 
 ### Ear Training
