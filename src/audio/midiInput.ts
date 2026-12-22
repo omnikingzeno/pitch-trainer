@@ -1,5 +1,5 @@
 /**
- * Web MIDI answering for Mode 1 (Phase 3): pure parsing, gesture grouping and
+ * Web MIDI answering for Ear Training: pure parsing, gesture grouping and
  * answer resolution, kept apart from the browser API so it is unit-testable.
  */
 import { CHORD_QUALITIES } from './chords';

@@ -1,5 +1,5 @@
 /**
- * Milestone 0 Debug Capture: raw pre-filter mono PCM → WAV, plus a JSON
+ * Debug Capture: raw pre-filter mono PCM → WAV, plus a JSON
  * snapshot of the device/browser audio stack and per-hop telemetry.
  * Everything stays local until the user chooses to attach it to an issue.
  */

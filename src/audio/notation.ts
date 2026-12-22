@@ -1,5 +1,5 @@
 /**
- * Note-name notations (Phase 3): Western letters, fixed-do solfège and Indian
+ * Note-name notations: Western letters, fixed-do solfège and Indian
  * sargam. Sargam is relative to a chosen Sa; its middle octave (madhya saptak)
  * starts at Sa in octave 4, with a dot below for the lower octave (mandra) and
  * a dot above for the upper one (taar).

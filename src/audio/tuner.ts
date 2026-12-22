@@ -1,5 +1,5 @@
 /**
- * Instrument tuner logic (Phase 3): turns the tracked pitch into "which note
+ * Instrument tuner logic: turns the tracked pitch into "which note
  * are you nearest, and how many cents off". Works chromatically or against an
  * instrument's open strings, and can be locked to one string.
  *

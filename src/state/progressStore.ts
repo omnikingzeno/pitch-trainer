@@ -1,13 +1,13 @@
 /**
- * Local progress & settings persistence (Phase 1b).
+ * Local progress & settings persistence.
  *
  * One versioned JSON document in localStorage. Everything read back is
  * validated field by field and merged over defaults, so a corrupt, partial or
  * older document never breaks the app. When storage is unavailable (private
  * mode, quota, disabled) the store keeps working in memory for the session.
  *
- * Phase 3 added `settings.general` (notation, Sa, concert pitch) and
- * `settings.tuner`; older documents without them simply get the defaults.
+ * Documents saved before `settings.general` or `settings.tuner` existed simply
+ * get the defaults for them.
  */
 import { useSyncExternalStore } from 'react';
 

@@ -1,5 +1,5 @@
 /**
- * Optional room & mic diagnostic (Phase 2). Pure analysis of raw pre-filter
+ * Optional room & mic diagnostic. Pure analysis of raw pre-filter
  * PCM recorded in three short steps:
  *
  *  1. silence        → noise floor

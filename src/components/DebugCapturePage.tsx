@@ -354,7 +354,7 @@ export function DebugCapturePage() {
         )}
       </section>
 
-      <footer className="page-footer">v{APP_VERSION} · Milestone 0 diagnostic</footer>
+      <footer className="page-footer">v{APP_VERSION} · Debug Capture</footer>
     </main>
   );
 }
