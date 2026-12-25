@@ -1,0 +1,190 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Page } from '@playwright/test';
+import { fakeMelody, wavPcm16 } from './fakeMic';
+
+const SR = 48000; // fakeMic's rate
+const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+
+/** Frequency of a steady tone, from its zero crossings. */
+function toneHz(samples: ArrayLike<number>, sampleRate: number): number {
+  const ups: number[] = [];
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i - 1] < 0 && samples[i] >= 0) ups.push(i - samples[i] / (samples[i] - samples[i - 1]));
+  }
+  return ((ups.length - 1) * sampleRate) / (ups.at(-1)! - ups[0]);
+}
+
+async function downloadWav(page: Page, button: string | RegExp) {
+  const waiting = page.waitForEvent('download');
+  await page.getByRole('button', { name: button, exact: true }).click();
+  const download = await waiting;
+  const file = await readFile((await download.path())!);
+  const samples = new Int16Array(file.buffer.slice(file.byteOffset + 44, file.byteOffset + file.length));
+  return { name: download.suggestedFilename(), rate: file.readUInt32LE(24), left: samples.filter((_, i) => i % 2 === 0) };
+}
+
+test('Sing Along: compares a song with your range, changes key while playing, downloads and saves', async ({ page, browserName }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('pitch-trainer:progress')) {
+      // A2–E4
+      const vocalRanges = [{ at: '2026-12-20T10:00:00.000Z', low: 45, high: 64, breakMidi: null }];
+      localStorage.setItem('pitch-trainer:progress', JSON.stringify({ version: 1, vocalRanges }));
+    }
+    if (typeof AudioContext !== 'function') return;
+    // Listen to whatever reaches the speakers.
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode, ...rest: number[]) {
+      if (to instanceof AudioDestinationNode && this.context instanceof AudioContext) {
+        const tap = new AnalyserNode(this.context, { fftSize: 32768 });
+        (window as unknown as { tap: AnalyserNode }).tap = tap;
+        (connect as (...a: unknown[]) => AudioNode).call(this, tap);
+      }
+      return (connect as (...a: unknown[]) => AudioNode).call(this, to, ...rest);
+    } as typeof connect;
+  });
+  await page.goto('./#/');
+  await page.getByRole('link', { name: /Pick a song/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sing Along' })).toBeVisible();
+  const hasWebAudio = await page.evaluate(() => typeof AudioContext === 'function' && typeof OfflineAudioContext === 'function');
+  test.skip(!hasWebAudio && !process.env.CI, `${browserName} build has no Web Audio on this OS`);
+
+  // Melody D3–A4 (19 semitones, as wide as the singer) over a steady A4 tone.
+  const melody = fakeMelody([50, 55, 59, 62, 66, 69].map(hz), 0.9, 0.2);
+  const tone = Int16Array.from(melody, (_, i) => Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / SR)));
+  const wav = (name: string, samples: Int16Array) => ({ name, mimeType: 'audio/wav', buffer: Buffer.from(wavPcm16(samples, SR)) });
+  await page.getByText('Already have separate voice and music files?').click();
+  await page.getByLabel('Vocals file').setInputFiles(wav('My Tune - vocals.wav', melody));
+  await page.getByLabel('Music file').setInputFiles(wav('My Tune - music.wav', tone));
+  await page.getByRole('button', { name: 'Open these files' }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'My Tune' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('song-range')).toHaveText('D3 to A4');
+  await expect(page.getByTestId('fit-original')).toContainText('In the original key, 2 notes are outside your range');
+  await expect(page.getByTestId('fit-current')).toContainText('Too high: F♯4, A4');
+  await expect(page.locator('.range-key.outside')).toHaveCount(2);
+  await expect(page.getByTestId('fit-suggested')).toContainText('−5 semitones');
+
+  // Play in the original key, then change key without stopping.
+  const heardHz = () =>
+    page.evaluate(() => {
+      const { tap } = window as unknown as { tap: AnalyserNode };
+      const spectrum = new Float32Array(tap.frequencyBinCount);
+      tap.getFloatFrequencyData(spectrum);
+      return (spectrum.indexOf(Math.max(...spectrum)) * tap.context.sampleRate) / tap.fftSize;
+    });
+  await page.getByLabel(/^Original singer/).fill('0');
+  await page.getByRole('button', { name: '▶ Play' }).click();
+  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+  await expect.poll(async () => Math.abs((await heardHz()) - 440), { timeout: 5000 }).toBeLessThan(3);
+  await page.getByRole('button', { name: 'Use my best key (−5)' }).click();
+  await expect(page.getByTestId('song-key')).toHaveText('−5 semitones');
+  await expect(page.getByTestId('fit-current')).toContainText('Every note is inside your range');
+  await expect(page.locator('.range-key.outside')).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await heardHz()) - hz(64)), { timeout: 5000 }).toBeLessThan(3);
+  await expect(page.getByTestId('song-time')).not.toContainText('0:00 /');
+  await page.getByRole('button', { name: '⏸ Pause' }).click();
+
+  // Files: same length, original and moved key.
+  const original = await downloadWav(page, 'Music');
+  expect(original.name).toBe('My Tune - music.wav');
+  const moved = await downloadWav(page, /Music in your key/);
+  expect(moved.name).toBe('My Tune - music (key -5).wav');
+  expect(moved.left.length).toBe(original.left.length);
+  expect(original.left.length / original.rate).toBeCloseTo(melody.length / SR, 2);
+  const middle = (w: typeof moved) => w.left.subarray(w.rate, w.rate * 5);
+  expect(toneHz(middle(original), original.rate)).toBeCloseTo(440, 0);
+  expect(Math.abs(toneHz(middle(moved), moved.rate) - hz(64))).toBeLessThan(1);
+  expect((await downloadWav(page, 'Vocals')).name).toBe('My Tune - vocals.wav');
+
+  // Correcting the range changes the advice.
+  await page.getByText('Song range looks wrong?').click();
+  await page.getByLabel('Highest note').selectOption({ label: 'E4' });
+  await expect(page.getByTestId('fit-original')).toContainText('Yes');
+  await page.getByRole('button', { name: 'Use what the app heard' }).click();
+  await expect(page.getByTestId('song-range')).toHaveText('D3 to A4');
+  await page.getByRole('button', { name: 'A4 is not the singer' }).click();
+  await expect(page.getByTestId('song-range')).toHaveText('D3 to F♯4');
+  await page.getByRole('button', { name: 'Use what the app heard' }).click();
+
+  // Listening to a note plays it with the singer turned up.
+  await page.getByRole('button', { name: /^Listen to A4 at/ }).click();
+  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+  await expect(page.getByLabel(/^Original singer/)).toHaveValue('100');
+  await expect(page.getByTestId('song-time')).toContainText(/0:0[4-7] \//);
+  await page.getByRole('button', { name: '⏸ Pause' }).click();
+
+  // Saved with its key, and gone when deleted.
+  await page.reload();
+  await page.getByRole('button', { name: 'Open My Tune' }).click();
+  await expect(page.getByTestId('song-key')).toHaveText('−5 semitones');
+  await page.getByRole('button', { name: '← All songs' }).click();
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Delete My Tune' }).click();
+  await expect(page.getByTestId('song-list')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Sing Along: leaves out a quiet flute, also in songs saved by an older version', async ({ page, browserName }) => {
+  await page.goto('./#/sing');
+  const hasWebAudio = await page.evaluate(() => typeof OfflineAudioContext === 'function');
+  test.skip(!hasWebAudio && !process.env.CI, `${browserName} build has no Web Audio on this OS`);
+
+  const lead = fakeMelody([57, 60, 64, 60, 57].map(hz), 0.9, 0.2);
+  const flute = fakeMelody([69, 72].map(hz), 0.9, 0.2).map((x) => Math.round(x * 0.25));
+  const voice = new Int16Array(lead.length + flute.length);
+  voice.set(lead);
+  voice.set(flute, lead.length);
+  const file = (name: string) => ({ name, mimeType: 'audio/wav', buffer: Buffer.from(wavPcm16(voice, SR)) });
+  await page.getByText('Already have separate voice and music files?').click();
+  await page.getByLabel('Vocals file').setInputFiles(file('Flute - vocals.wav'));
+  await page.getByLabel('Music file').setInputFiles(file('Flute - music.wav'));
+  await page.getByRole('button', { name: 'Open these files' }).click();
+  await expect(page.getByTestId('song-range')).toHaveText('A3 to E4', { timeout: 20_000 });
+  await page.getByText('Song range looks wrong?').click();
+  await expect(page.getByTestId('left-out')).toContainText(/A4 0:0\d, C5 0:0\d/);
+
+  // Make it look like a song saved before the app could tell them apart.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('pitch-trainer-songs');
+        request.onsuccess = () => {
+          const tx = request.result.transaction('songs', 'readwrite');
+          const songs = tx.objectStore('songs');
+          const all = songs.getAll();
+          all.onsuccess = () => {
+            const { notesVersion: _, ...old } = all.result[0];
+            const notes = old.notes.map(({ other: _o, ...n }: { other?: boolean }) => n);
+            songs.put({ ...old, notes, range: { low: 57, high: 72 } });
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'Open Flute' }).click();
+  await expect(page.getByTestId('song-range')).toHaveText('A3 to E4', { timeout: 20_000 });
+  await page.reload();
+  await page.getByRole('button', { name: 'Open Flute' }).click();
+  await expect(page.getByTestId('song-range')).toHaveText('A3 to E4', { timeout: 500 });
+});
+
+test('Sing Along: explains a file it cannot read, and asks for a range when there is none', async ({ page, browserName }) => {
+  await page.goto('./#/sing');
+  const hasWebAudio = await page.evaluate(() => typeof OfflineAudioContext === 'function');
+  test.skip(!hasWebAudio && !process.env.CI, `${browserName} build has no Web Audio on this OS`);
+  await page.getByLabel('Choose a song').setInputFiles({ name: 'notes.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('not audio') });
+  await expect(page.getByText('“notes.mp3” could not be read')).toBeVisible();
+
+  const melody = fakeMelody([57, 60].map(hz), 0.9, 0.2);
+  const file = (name: string) => ({ name, mimeType: 'audio/wav', buffer: Buffer.from(wavPcm16(melody, SR)) });
+  await page.getByText('Already have separate voice and music files?').click();
+  await page.getByLabel('Vocals file').setInputFiles(file('a.wav'));
+  await page.getByLabel('Music file').setInputFiles(file('b.wav'));
+  await page.getByRole('button', { name: 'Open these files' }).click();
+  await expect(page.getByTestId('song-range')).toHaveText('A3 to C4', { timeout: 20_000 });
+  await expect(page.getByRole('link', { name: 'Find your vocal range' })).toBeVisible();
+});

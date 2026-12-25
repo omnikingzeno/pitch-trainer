@@ -49,8 +49,9 @@ export default defineConfig(({ command, isPreview, mode }) => ({
       workbox: {
         // Workbox is the only cache owner: app bundle, bundled AudioWorklet,
         // both pages, icons and the 13 vendored piano samples (smplr's own
-        // CacheStorage is off).
-        globPatterns: ['**/*.{html,js,css,svg,png,mp3}'],
+        // CacheStorage is off). The song splitter's 29 MB runtime (.wasm) is
+        // left out: it is fetched and cached the first time a song is split.
+        globPatterns: ['**/*.{html,js,mjs,css,svg,png,mp3}'],
         // Hash routing: only the two HTML entry points are ever navigated to,
         // and both are precached.
         navigateFallback: null,
@@ -60,6 +61,8 @@ export default defineConfig(({ command, isPreview, mode }) => ({
   ],
   // AudioWorklets must be bundled as ES modules via `?worker&url`.
   worker: { format: 'es' },
+  // Both load their own worklet or WebAssembly files, which pre-bundling breaks.
+  optimizeDeps: { exclude: ['onnxruntime-web', 'signalsmith-stretch'] },
   build: {
     target: 'es2022',
     rolldownOptions: {

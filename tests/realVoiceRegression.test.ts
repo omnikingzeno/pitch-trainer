@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { absCentsToHz, hzToMidi } from '../src/audio/pitchMath';
 import { DISPLAY_MEDIAN_MS } from '../src/audio/pitchTracker';
+import { groupNotes, pitchCurve, songRange, timePerNote } from '../src/audio/songRange';
 import { RangeFinder } from '../src/audio/vocalRange';
 import {
   accumulate,
@@ -75,6 +76,8 @@ interface ClipResult {
   needleCounts: F0Counts;
   /** Notes the vocal range finder would count. */
   heldNotes: number[];
+  /** Lowest and highest melody note, as Sing Along would report them. */
+  melody: { low: number; high: number };
 }
 
 const clips: ClipResult[] = [];
@@ -113,6 +116,7 @@ describe.skipIf(!AVAILABLE)('real-voice regression (Vocadito, 40 clips)', () => 
         detectorCounts: accumulate(emptyCounts(), ref, detector),
         needleCounts: accumulate(emptyCounts(), ref, needle, -NEEDLE_LAG_MS),
         heldNotes: [...finder.notes],
+        melody: songRange(groupNotes(pitchCurve(rows.map((r) => r.frame), sampleRate)))!,
       });
     }
     const det = metrics(mergeCounts(clips.map((c) => c.detectorCounts)));
@@ -176,6 +180,23 @@ describe.skipIf(!AVAILABLE)('real-voice regression (Vocadito, 40 clips)', () => 
     console.log(`[range] ${support.length} held notes in ${clips.filter((c) => c.heldNotes.length).length} clips; least supported: ${JSON.stringify([...support].sort((a, b) => a.ms - b.ms).slice(0, 6))}`);
     expect(support.length).toBeGreaterThan(20);
     expect(support.filter((s) => s.ms < 600)).toEqual([]);
+  });
+
+  it('song range: matches the annotated melody, and never includes a note nobody sang', () => {
+    const off: string[] = [];
+    const invented: string[] = [];
+    for (const c of clips) {
+      const sung = groupNotes(Array.from(c.ref.hz, (hz, i) => ({ t: c.ref.times[i] * 1000, midi: hzToMidi(hz) })).filter((p) => Number.isFinite(p.midi)));
+      const truth = songRange(sung)!;
+      const all = [...timePerNote(sung).keys()];
+      const text = `#${c.id} annotated ${truth.low}–${truth.high}, heard ${c.melody.low}–${c.melody.high}`;
+      if (Math.abs(truth.low - c.melody.low) > 1 || Math.abs(truth.high - c.melody.high) > 1) off.push(text);
+      if (c.melody.low < Math.min(...all) - 1 || c.melody.high > Math.max(...all) + 1) invented.push(text);
+    }
+    console.log(`[song range] ${clips.length - off.length} of ${clips.length} clips within a semitone at both ends. Off: ${off.join('; ')}`);
+    expect(invented).toEqual([]);
+    // The rest turn on notes held for about as long as the 0.3 s minimum.
+    expect(off.length).toBeLessThanOrEqual(4);
   });
 
   it('timestamps are aligned: the best lag is within the filters’ group delay of the window centre', () => {

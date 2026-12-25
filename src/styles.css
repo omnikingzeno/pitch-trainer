@@ -1346,3 +1346,149 @@ kbd {
 .range-saved {
   margin-top: 12px !important;
 }
+
+.range-key.outside {
+  fill: #d0342c;
+}
+
+/* ---------------------------------------------------------------------------
+   Sing Along
+   --------------------------------------------------------------------------- */
+
+.mode-card.wide {
+  grid-column: 1 / -1;
+}
+
+.song-drop.dragging {
+  outline: 3px dashed var(--accent);
+  outline-offset: -3px;
+}
+
+/* The label is the button; the input stays reachable by keyboard. */
+.file-button {
+  position: relative;
+  cursor: pointer;
+}
+
+.file-button input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-button:focus-within {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.song-hint {
+  margin-top: 12px !important;
+}
+
+.mode details > summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+
+.song-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.song-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.song-list li:last-child {
+  border-bottom: 0;
+}
+
+.song-list strong,
+.song-title {
+  overflow-wrap: anywhere;
+}
+
+.song-list-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.song-transport {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.song-transport .button {
+  min-width: 116px;
+}
+
+.song-transport input {
+  flex: 1;
+  min-width: 0;
+}
+
+.song-time {
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.song-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.song-key strong {
+  min-width: 130px;
+  text-align: center;
+}
+
+.range-ends {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.range-ends li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 0;
+}
+
+.fit-action {
+  margin: 0 0 14px;
+}
+
+.fit-current h3 {
+  margin: 14px 0 10px;
+  font-size: 1rem;
+}
+
+@media (max-width: 560px) {
+  .song-transport {
+    flex-wrap: wrap;
+  }
+
+  .song-transport input {
+    order: 3;
+    flex-basis: 100%;
+  }
+}

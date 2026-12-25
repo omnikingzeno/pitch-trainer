@@ -6,13 +6,14 @@ import { MicCheck } from './modes/MicCheck';
 import { NoteInKeyQuiz } from './modes/NoteInKeyQuiz';
 import { PitchHold } from './modes/PitchHold';
 import { RangeMode } from './modes/RangeMode';
+import { SingAlong } from './modes/SingAlong';
 import { SettingsPage } from './modes/SettingsPage';
 import { TunerMode } from './modes/TunerMode';
 import { formatMidi } from './audio/notation';
 import { latestVocalRange, progressStore, totals, useProgress, type Tally } from './state/progressStore';
 import { APP_VERSION } from './version';
 
-type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold' | 'tuner' | 'range' | 'check' | 'settings';
+type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold' | 'tuner' | 'range' | 'sing' | 'check' | 'settings';
 
 const ROUTES: Record<string, Route> = {
   '': 'home',
@@ -23,6 +24,7 @@ const ROUTES: Record<string, Route> = {
   '#/hold': 'hold',
   '#/tuner': 'tuner',
   '#/range': 'range',
+  '#/sing': 'sing',
   '#/check': 'check',
   '#/settings': 'settings',
 };
@@ -74,6 +76,7 @@ export function App() {
         {route === 'hold' && <PitchHold />}
         {route === 'tuner' && <TunerMode />}
         {route === 'range' && <RangeMode />}
+        {route === 'sing' && <SingAlong />}
         {route === 'check' && <MicCheck />}
         {route === 'settings' && <SettingsPage />}
         <footer className="page-footer">
@@ -132,6 +135,14 @@ function Home() {
           <h2>Vocal Range</h2>
           <p>Find the lowest and highest notes you can sing, and see how your range changes over time.</p>
           <span className="mode-card-cta">Find your range →</span>
+        </a>
+        <a className="card mode-card wide" href="#/sing">
+          <span className="mode-card-icon" aria-hidden="true">
+            🎶
+          </span>
+          <h2>Sing Along</h2>
+          <p>Separate a song into voice and music, check it against your range, and move it to a key that suits you.</p>
+          <span className="mode-card-cta">Pick a song →</span>
         </a>
       </div>
 
@@ -206,7 +217,7 @@ function ProgressSummary() {
             <button
               className="button"
               onClick={() => {
-                if (window.confirm('Delete all saved answers, best holds and vocal ranges on this device? Your settings are kept.')) progressStore.reset();
+                if (window.confirm('Delete all saved answers, best holds and vocal ranges on this device? Your settings and Sing Along songs are kept.')) progressStore.reset();
               }}
             >
               Reset progress

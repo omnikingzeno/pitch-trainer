@@ -35,6 +35,18 @@ Find the lowest and highest notes you can sing. Step down, then up, holding each
 range fill in on a piano keyboard. Your results are kept so you can compare them over time, and Hold the Note picks its
 target notes from your own range.
 
+### Sing Along
+
+Pick a song from your device and the app separates the singer from the music, right on your computer.
+
+- **Can you sing it?** The app finds the song's lowest and highest notes and compares them with your vocal range.
+- **Change the key:** move the music up or down while it plays, or let the app suggest the key that suits you best.
+- **Practise:** set the music and the original singer to any volume. Songs you add are kept, ready to open again.
+- **Download:** save the music, the vocals, or the music in your key as WAV files.
+
+The first song downloads a 126 MB separation model. Splitting a 4-minute song takes about 2 minutes on a laptop whose
+browser supports WebGPU, and much longer without it.
+
 ### Also included
 
 - **Mic check:** a 10-second test of your microphone and room, with advice on fixing any problems.
@@ -68,7 +80,9 @@ isn't available this way.
 ## Development
 
 Built with React, TypeScript and Vite. Pitch detection runs in an AudioWorklet and uses the McLeod Pitch Method, built
-on [pitchy](https://github.com/ianprime0509/pitchy).
+on [pitchy](https://github.com/ianprime0509/pitchy). Songs are separated by [Demucs](https://github.com/adefossez/demucs)
+running on [ONNX Runtime Web](https://onnxruntime.ai/), and their key is changed with
+[Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/).
 
 | Command | What it does |
 | ------- | ------------ |

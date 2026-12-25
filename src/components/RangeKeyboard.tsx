@@ -21,13 +21,17 @@ interface Props {
   high: number | null;
   /** Note being sung now. */
   live?: number | null;
+  /** Notes to mark as out of reach. */
+  outside?: readonly number[];
+  /** Replaces the default description for screen readers. */
+  label?: string;
   format: NoteFormat;
 }
 
 /** Piano keyboard showing the held notes (solid), the range between them (tinted) and the live note (outlined). */
-export function RangeKeyboard({ notes, low, high, live = null, format }: Props) {
-  const from = Math.floor(Math.min(DEFAULT_LOW, low ?? DEFAULT_LOW, live ?? DEFAULT_LOW) / 12) * 12;
-  const to = Math.ceil(Math.max(DEFAULT_HIGH, high ?? DEFAULT_HIGH, live ?? DEFAULT_HIGH) / 12) * 12;
+export function RangeKeyboard({ notes, low, high, live = null, outside = [], label: customLabel, format }: Props) {
+  const from = Math.floor(Math.min(DEFAULT_LOW, low ?? DEFAULT_LOW, live ?? DEFAULT_LOW, ...outside) / 12) * 12;
+  const to = Math.ceil(Math.max(DEFAULT_HIGH, high ?? DEFAULT_HIGH, live ?? DEFAULT_HIGH, ...outside) / 12) * 12;
   const keys = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const x0 = whiteIndex(from);
   const width = (whiteIndex(to) - x0 + 1) * KEY_W;
@@ -37,14 +41,16 @@ export function RangeKeyboard({ notes, low, high, live = null, format }: Props) 
     return [
       'range-key',
       isWhite(m) ? 'white' : 'black',
-      notes.includes(m) ? 'held' : inRange ? 'within' : '',
+      outside.includes(m) ? 'outside' : notes.includes(m) ? 'held' : inRange ? 'within' : '',
       m === live ? 'live' : '',
     ]
       .filter(Boolean)
       .join(' ');
   };
   const label =
-    low === null || high === null
+    customLabel !== undefined
+      ? customLabel
+      : low === null || high === null
       ? 'Piano keyboard, no notes yet'
       : low === high
         ? `Piano keyboard, one note so far: ${formatMidi(low, format)}`
