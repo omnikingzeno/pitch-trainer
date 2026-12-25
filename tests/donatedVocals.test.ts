@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { analyzeSilence, analyzeSpeech, analyzeSustain } from '../src/audio/calibrator';
+import { RangeFinder } from '../src/audio/vocalRange';
 import { track, type TrackedRow } from './helpers/voice';
 import { readWav } from './helpers/wav';
 
@@ -67,6 +68,12 @@ describe('android-builtin-mic-c3: Android Chrome, built-in mic, held C3 after ro
 
   it('scores a long in-tune hold', () => {
     expect(rows.at(-1)!.score.bestHoldMs).toBeGreaterThan(1900); // measured 2250 ms
+  });
+
+  it('counts exactly one note, C3, in the vocal range finder', () => {
+    const finder = new RangeFinder();
+    for (const r of rows) finder.update(r.pitch);
+    expect(finder.notes).toEqual([48]);
   });
 
   it('passes the mic check: wideband, good level, usable SNR, no clipping', () => {

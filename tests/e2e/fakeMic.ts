@@ -28,6 +28,23 @@ export function fakeVoice(seconds = 4): Int16Array {
   return out;
 }
 
+/** A loop of short held notes with a breath between them (1 s of silence first). */
+export function fakeMelody(hzs: readonly number[], noteSec = 1.7, gapSec = 0.4): Int16Array {
+  const out = new Int16Array(Math.round(SR * (1 + hzs.length * (noteSec + gapSec))));
+  const amps = [0.5, 0.3, 0.2, 0.12, 0.08];
+  hzs.forEach((hz, k) => {
+    const from = Math.round(SR * (1 + k * (noteSec + gapSec)));
+    const n = Math.round(SR * noteSec);
+    for (let i = 0; i < n; i++) {
+      const fade = Math.min(1, i / SR / 0.05, (n - i) / SR / 0.05);
+      let s = 0;
+      for (let h = 0; h < amps.length; h++) s += amps[h] * Math.sin((2 * Math.PI * hz * (h + 1) * i) / SR);
+      out[from + i] = Math.round(s * 0.45 * fade * 32767);
+    }
+  });
+  return out;
+}
+
 export function wavPcm16(samples: Int16Array, sampleRate: number): Buffer {
   const buf = Buffer.alloc(44 + samples.length * 2);
   buf.write('RIFF', 0);
@@ -47,8 +64,8 @@ export function wavPcm16(samples: Int16Array, sampleRate: number): Buffer {
   return buf;
 }
 
-export async function launchWithFakeMic(voicePath: string): Promise<Browser> {
-  await writeFile(voicePath, wavPcm16(fakeVoice(), SR));
+export async function launchWithFakeMic(voicePath: string, samples = fakeVoice()): Promise<Browser> {
+  await writeFile(voicePath, wavPcm16(samples, SR));
   return chromium.launch({
     args: [
       '--use-fake-ui-for-media-stream',

@@ -29,12 +29,18 @@ tune, a timer counts how long you hold it, and a graph shows your last 5 seconds
 Play a string and the tuner shows the nearest note and how far off you are. Use it for any instrument in chromatic
 mode, or pick guitar, bass guitar, ukulele, violin, viola or cello to tune to its open strings.
 
+### Vocal Range
+
+Find the lowest and highest notes you can sing. Step down, then up, holding each note for about a second, and see your
+range fill in on a piano keyboard. Your results are kept so you can compare them over time, and Hold the Note picks its
+target notes from your own range.
+
 ### Also included
 
 - **Mic check:** a 10-second test of your microphone and room, with advice on fixing any problems.
 - **Note names:** Western (C D E), solfège (Do Re Mi) or Indian sargam (Sa Re Ga).
 - **Concert pitch:** set A4 anywhere from 430 to 450 Hz.
-- **Saved progress:** your accuracy, best holds and settings are kept on your device.
+- **Saved progress:** your accuracy, best holds, vocal ranges and settings are kept on your device.
 - **Works offline:** install it like an app and use it without a connection.
 
 ## Getting started

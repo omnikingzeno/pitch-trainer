@@ -19,8 +19,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { absCentsToHz } from '../src/audio/pitchMath';
+import { absCentsToHz, hzToMidi } from '../src/audio/pitchMath';
 import { DISPLAY_MEDIAN_MS } from '../src/audio/pitchTracker';
+import { RangeFinder } from '../src/audio/vocalRange';
 import {
   accumulate,
   emptyCounts,
@@ -72,6 +73,8 @@ interface ClipResult {
   needle: PredictedFrame[];
   detectorCounts: F0Counts;
   needleCounts: F0Counts;
+  /** Notes the vocal range finder would count. */
+  heldNotes: number[];
 }
 
 const clips: ClipResult[] = [];
@@ -90,6 +93,8 @@ describe.skipIf(!AVAILABLE)('real-voice regression (Vocadito, 40 clips)', () => 
       const { sampleRate, samples } = readWav(join(DIR, 'Audio', `vocadito_${id}.wav`));
       const ref = parseF0Csv(readFileSync(join(DIR, 'Annotations', 'F0', `vocadito_${id}_f0.csv`), 'utf8'));
       const rows = track(samples, sampleRate);
+      const finder = new RangeFinder();
+      for (const r of rows) finder.update(r.pitch);
       const centre = (r: (typeof rows)[number]) => r.frame.timestampMs - r.frame.windowMs / 2;
       const detector = rows.map((r) => ({
         tMs: centre(r),
@@ -107,6 +112,7 @@ describe.skipIf(!AVAILABLE)('real-voice regression (Vocadito, 40 clips)', () => 
         needle,
         detectorCounts: accumulate(emptyCounts(), ref, detector),
         needleCounts: accumulate(emptyCounts(), ref, needle, -NEEDLE_LAG_MS),
+        heldNotes: [...finder.notes],
       });
     }
     const det = metrics(mergeCounts(clips.map((c) => c.detectorCounts)));
@@ -153,6 +159,23 @@ describe.skipIf(!AVAILABLE)('real-voice regression (Vocadito, 40 clips)', () => 
       return why.length ? [`#${c.id}: ${why.join(', ')}`] : [];
     });
     expect(failures).toEqual([]);
+  });
+
+  it('vocal range finder: every note it counts was really held, with no octave errors', () => {
+    // Annotated time spent within ±60¢ of each counted note, in ms. A wrong
+    // octave would have almost none. The lowest measured is 644 ms: a note
+    // repeated over syllables, whose consonants are annotated as unvoiced.
+    const support = clips.flatMap((c) => {
+      const stepMs = (c.ref.times[1] - c.ref.times[0]) * 1000;
+      return c.heldNotes.map((note) => {
+        let frames = 0;
+        for (const hz of c.ref.hz) if (hz > 0 && Math.abs(hzToMidi(hz) - note) <= 0.6) frames++;
+        return { id: c.id, note, ms: Math.round(frames * stepMs) };
+      });
+    });
+    console.log(`[range] ${support.length} held notes in ${clips.filter((c) => c.heldNotes.length).length} clips; least supported: ${JSON.stringify([...support].sort((a, b) => a.ms - b.ms).slice(0, 6))}`);
+    expect(support.length).toBeGreaterThan(20);
+    expect(support.filter((s) => s.ms < 600)).toEqual([]);
   });
 
   it('timestamps are aligned: the best lag is within the filters’ group delay of the window centre', () => {

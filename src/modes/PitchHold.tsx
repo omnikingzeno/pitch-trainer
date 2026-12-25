@@ -6,23 +6,16 @@ import { MicSession, computeUnlockTimeSec, listInputDevices, type InputDevice, t
 import { PitchPipeline } from '../audio/pitchPipeline';
 import { formatMidi, formatMidiLong } from '../audio/notation';
 import { hzToAbsCents, midiToHz, noteNameToMidi, VOICE_RANGE_HIGH_MIDI, VOICE_RANGE_LOW_MIDI } from '../audio/pitchMath';
+import { VOICE_TYPES, isVoiceType, practiceNotes } from '../audio/vocalRange';
 import { HoldScorer, TOLERANCE_CENTS, type PitchStatus, type ToleranceTier } from '../audio/scoringEngine';
 import { MicDevicePicker } from '../components/MicDevicePicker';
 import { PitchMeter } from '../components/PitchMeter';
 import { PitchTrail } from '../components/PitchTrail';
 import { createPitchStore } from '../state/pitchStore';
-import { holdKey, progressStore, useProgress, withBestHold, withSettings, type Settings } from '../state/progressStore';
+import { holdKey, latestVocalRange, progressStore, useProgress, withBestHold, withSettings, type Settings } from '../state/progressStore';
 
-const VOICE_TYPES = {
-  bass: { label: 'Bass', low: 'E2', high: 'E4' },
-  baritone: { label: 'Baritone', low: 'A2', high: 'A4' },
-  tenor: { label: 'Tenor', low: 'C3', high: 'C5' },
-  alto: { label: 'Alto', low: 'F3', high: 'F5' },
-  mezzo: { label: 'Mezzo-soprano', low: 'A3', high: 'A5' },
-  soprano: { label: 'Soprano', low: 'C4', high: 'C6' },
-} as const;
-type VoiceType = keyof typeof VOICE_TYPES;
-const isVoiceType = (v: string): v is VoiceType => v in VOICE_TYPES;
+/** Saved `voiceType` meaning "use my measured vocal range". */
+const MY_RANGE = 'mine';
 const TOLERANCE_LABEL: Record<ToleranceTier, string> = { beginner: 'Beginner', standard: 'Standard', pro: 'Pro' };
 
 interface Hud {
@@ -37,12 +30,24 @@ interface Hud {
 
 const EMPTY_HUD: Hud = { status: 'silent', holdMs: 0, bestMs: 0, clipping: false, droneBleed: false, humHz: [], locked: false };
 
-function randomNoteIn(type: VoiceType, avoid?: number): number {
-  const lo = noteNameToMidi(VOICE_TYPES[type].low) + 2; // stay off the extremes
-  const hi = noteNameToMidi(VOICE_TYPES[type].high) - 4;
-  let m = lo + Math.floor(Math.random() * (hi - lo + 1));
-  if (m === avoid) m = m + 1 <= hi ? m + 1 : m - 1;
+interface NoteRange {
+  low: number;
+  high: number;
+}
+
+function randomNoteIn(range: NoteRange, avoid?: number): number {
+  const { low, high } = practiceNotes(range.low, range.high);
+  let m = low + Math.floor(Math.random() * (high - low + 1));
+  if (m === avoid && low < high) m = m + 1 <= high ? m + 1 : m - 1;
   return m;
+}
+
+/** A3, moved into the comfortable part of the singer's own range if it is known. */
+function firstTarget(range: NoteRange | null): number {
+  const a3 = noteNameToMidi('A3');
+  if (!range) return a3;
+  const { low, high } = practiceNotes(range.low, range.high);
+  return Math.max(low, Math.min(high, a3));
 }
 
 export function PitchHold() {
@@ -50,9 +55,15 @@ export function PitchHold() {
   const saved = progress.settings.hold;
   const { notation, saPc, a4Hz } = progress.settings.general;
   const fmt = { notation, saPc };
-  const voiceType: VoiceType = isVoiceType(saved.voiceType) ? saved.voiceType : 'baritone';
+  const myRange = latestVocalRange(progress);
+  const useMine = saved.voiceType === MY_RANGE && myRange !== null;
+  const voiceType = useMine ? MY_RANGE : isVoiceType(saved.voiceType) ? saved.voiceType : 'baritone';
+  const noteRange: NoteRange =
+    voiceType === MY_RANGE
+      ? myRange!
+      : { low: noteNameToMidi(VOICE_TYPES[voiceType].low), high: noteNameToMidi(VOICE_TYPES[voiceType].high) };
   const { tolerance, octaveAgnostic, strict } = saved;
-  const [target, setTarget] = useState(() => noteNameToMidi('A3'));
+  const [target, setTarget] = useState(() => firstTarget(useMine ? myRange : null));
   const [headphones, setHeadphones] = useState(false);
   const [devices, setDevices] = useState<InputDevice[]>([]);
   const [deviceId, setDeviceId] = useState('');
@@ -254,7 +265,7 @@ export function PitchHold() {
           <button className="button" onClick={() => void playReference()}>
             ▶ Play reference
           </button>
-          <button className="button" onClick={() => changeTarget(randomNoteIn(voiceType, target))}>
+          <button className="button" onClick={() => changeTarget(randomNoteIn(noteRange, target))}>
             New note
           </button>
         </div>
@@ -302,12 +313,18 @@ export function PitchHold() {
       <section className="card" aria-labelledby="settings-heading">
         <h2 id="settings-heading">Settings</h2>
         <p className="muted small">
-          Notes cutting out or reading wrong? Run the <a href="#/check">Mic check</a> (10 seconds).
+          Notes cutting out or reading wrong? Run the <a href="#/check">Mic check</a> (10 seconds). Targets too high or too
+          low? <a href="#/range">Find your vocal range</a>.
         </p>
         <div className="controls">
           <label className="field">
             <span className="field-label">Voice type (for “New note”)</span>
             <select value={voiceType} onChange={(e) => setHold({ voiceType: e.target.value })}>
+              {myRange && (
+                <option value={MY_RANGE}>
+                  My range ({formatMidi(myRange.low, fmt)}–{formatMidi(myRange.high, fmt)})
+                </option>
+              )}
               {Object.entries(VOICE_TYPES).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v.label} ({v.low}–{v.high})

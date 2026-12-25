@@ -49,6 +49,7 @@ export interface Settings {
     degrees: number[];
   };
   chords: { qualities: string[]; inversions: boolean; playback: ChordPlaybackSetting };
+  /** voiceType: a VOICE_TYPES id, or 'mine' for the singer's own measured range. */
   hold: { voiceType: string; tolerance: ToleranceSetting; octaveAgnostic: boolean; strict: boolean };
   /** Instrument preset id (INSTRUMENTS in audio/tuner.ts); unknown ids fall back to chromatic. */
   tuner: { instrument: string };
@@ -65,6 +66,19 @@ export interface CalibrationRecord {
   bandwidth: 'wideband' | 'narrowband' | 'unknown';
 }
 
+/** One finished vocal range test. */
+export interface VocalRangeRecord {
+  at: string;
+  /** Lowest and highest held notes (MIDI). */
+  low: number;
+  high: number;
+  /** Where the singer says their voice changes to falsetto or head voice. */
+  breakMidi: number | null;
+}
+
+/** Oldest results are dropped beyond this many. */
+export const MAX_VOCAL_RANGES = 50;
+
 export interface Progress {
   version: typeof SCHEMA_VERSION;
   /** Keyed by semitones ("1"–"12"). */
@@ -75,6 +89,8 @@ export interface Progress {
   chords: Record<string, Tally>;
   /** Best hold in ms, keyed by tolerance tier, with "-strict" for strict mode. */
   bestHoldMs: Record<string, number>;
+  /** Vocal range results, oldest first. */
+  vocalRanges: VocalRangeRecord[];
   calibration: CalibrationRecord | null;
   settings: Settings;
 }
@@ -91,7 +107,7 @@ export function defaultSettings(): Settings {
 }
 
 export function defaultProgress(): Progress {
-  return { version: SCHEMA_VERSION, intervals: {}, notesInKey: {}, chords: {}, bestHoldMs: {}, calibration: null, settings: defaultSettings() };
+  return { version: SCHEMA_VERSION, intervals: {}, notesInKey: {}, chords: {}, bestHoldMs: {}, vocalRanges: [], calibration: null, settings: defaultSettings() };
 }
 
 // ---------------------------------------------------------------------------
@@ -120,6 +136,19 @@ function bests(v: unknown): Record<string, number> {
     if (KEY_RE.test(k) && typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 && ms < 864e5) out[k] = ms;
   }
   return out;
+}
+
+const isMidi = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 127;
+
+function vocalRanges(v: unknown): VocalRangeRecord[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .flatMap((r): VocalRangeRecord[] => {
+      if (!isObj(r) || typeof r.at !== 'string' || r.at.length > 40 || !isMidi(r.low) || !isMidi(r.high) || r.low >= r.high) return [];
+      const inRange = isMidi(r.breakMidi) && r.breakMidi >= r.low && r.breakMidi <= r.high;
+      return [{ at: r.at, low: r.low, high: r.high, breakMidi: inRange ? (r.breakMidi as number) : null }];
+    })
+    .slice(-MAX_VOCAL_RANGES);
 }
 
 const finiteIn = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -208,6 +237,7 @@ export function parseProgress(raw: string | null): Progress {
     notesInKey: tallies(v.notesInKey),
     chords: tallies(v.chords),
     bestHoldMs: bests(v.bestHoldMs),
+    vocalRanges: vocalRanges(v.vocalRanges),
     calibration: calibration(v.calibration),
     settings: settings(v.settings),
   };
@@ -234,6 +264,19 @@ export function holdKey(tolerance: ToleranceSetting, strict: boolean): string {
 export function withBestHold(p: Progress, key: string, ms: number): Progress {
   if (!(ms > (p.bestHoldMs[key] ?? 0))) return p;
   return { ...p, bestHoldMs: { ...p.bestHoldMs, [key]: ms } };
+}
+
+export function withVocalRange(p: Progress, record: VocalRangeRecord): Progress {
+  return { ...p, vocalRanges: [...p.vocalRanges, record].slice(-MAX_VOCAL_RANGES) };
+}
+
+/** Change (or, with null, delete) the result saved at `at`. */
+export function withVocalRangeEdit(p: Progress, at: string, patch: Partial<VocalRangeRecord> | null): Progress {
+  return { ...p, vocalRanges: p.vocalRanges.flatMap((r) => (r.at !== at ? [r] : patch ? [{ ...r, ...patch }] : [])) };
+}
+
+export function latestVocalRange(p: Progress): VocalRangeRecord | null {
+  return p.vocalRanges.at(-1) ?? null;
 }
 
 export function withSettings<K extends keyof Settings>(p: Progress, section: K, patch: Partial<Settings[K]>): Progress {

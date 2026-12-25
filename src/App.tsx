@@ -5,12 +5,14 @@ import { EarQuiz } from './modes/EarQuiz';
 import { MicCheck } from './modes/MicCheck';
 import { NoteInKeyQuiz } from './modes/NoteInKeyQuiz';
 import { PitchHold } from './modes/PitchHold';
+import { RangeMode } from './modes/RangeMode';
 import { SettingsPage } from './modes/SettingsPage';
 import { TunerMode } from './modes/TunerMode';
-import { progressStore, totals, useProgress, type Tally } from './state/progressStore';
+import { formatMidi } from './audio/notation';
+import { latestVocalRange, progressStore, totals, useProgress, type Tally } from './state/progressStore';
 import { APP_VERSION } from './version';
 
-type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold' | 'tuner' | 'check' | 'settings';
+type Route = 'home' | 'ear' | 'ear-key' | 'ear-chords' | 'hold' | 'tuner' | 'range' | 'check' | 'settings';
 
 const ROUTES: Record<string, Route> = {
   '': 'home',
@@ -20,6 +22,7 @@ const ROUTES: Record<string, Route> = {
   '#/ear/chords': 'ear-chords',
   '#/hold': 'hold',
   '#/tuner': 'tuner',
+  '#/range': 'range',
   '#/check': 'check',
   '#/settings': 'settings',
 };
@@ -70,6 +73,7 @@ export function App() {
         {route === 'ear-chords' && <ChordQuiz />}
         {route === 'hold' && <PitchHold />}
         {route === 'tuner' && <TunerMode />}
+        {route === 'range' && <RangeMode />}
         {route === 'check' && <MicCheck />}
         {route === 'settings' && <SettingsPage />}
         <footer className="page-footer">
@@ -121,6 +125,14 @@ function Home() {
           <p>Tune a guitar, bass, ukulele, violin, viola or cello, or any instrument note by note.</p>
           <span className="mode-card-cta">Open the tuner →</span>
         </a>
+        <a className="card mode-card" href="#/range">
+          <span className="mode-card-icon" aria-hidden="true">
+            📏
+          </span>
+          <h2>Vocal Range</h2>
+          <p>Find the lowest and highest notes you can sing, and see how your range changes over time.</p>
+          <span className="mode-card-cta">Find your range →</span>
+        </a>
       </div>
 
       <ProgressSummary />
@@ -151,7 +163,8 @@ function ProgressSummary() {
     { label: 'Chords', href: '#/ear/chords', t: totals(p.chords) },
   ];
   const bestHold = Math.max(0, ...Object.values(p.bestHoldMs));
-  const anything = rows.some((r) => r.t.attempts > 0) || bestHold > 0;
+  const range = latestVocalRange(p);
+  const anything = rows.some((r) => r.t.attempts > 0) || bestHold > 0 || range !== null;
   return (
     <section className="card" aria-labelledby="progress-heading">
       <h2 id="progress-heading">Your progress</h2>
@@ -182,12 +195,18 @@ function ProgressSummary() {
               </dt>
               <dd>{bestHold ? `${(bestHold / 1000).toFixed(1)} s` : '–'}</dd>
             </div>
+            <div className="stat">
+              <dt>
+                <a href="#/range">Vocal range</a>
+              </dt>
+              <dd>{range ? `${formatMidi(range.low, p.settings.general)}–${formatMidi(range.high, p.settings.general)}` : '–'}</dd>
+            </div>
           </dl>
           <div className="actions">
             <button
               className="button"
               onClick={() => {
-                if (window.confirm('Delete all saved answers and best holds on this device? Your settings are kept.')) progressStore.reset();
+                if (window.confirm('Delete all saved answers, best holds and vocal ranges on this device? Your settings are kept.')) progressStore.reset();
               }}
             >
               Reset progress

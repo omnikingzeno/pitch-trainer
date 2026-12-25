@@ -1209,3 +1209,140 @@ kbd {
   font-family: var(--mono);
   font-size: 0.9rem;
 }
+
+/* ---------------------------------------------------------------------------
+   Vocal Range
+   --------------------------------------------------------------------------- */
+
+.range-steps {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.range-steps li {
+  flex: 1;
+  padding-top: 6px;
+  border-top: 4px solid var(--border);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.range-steps li[aria-current='step'] {
+  border-top-color: var(--accent);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.range-live {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 16px;
+}
+
+.range-note {
+  font-size: 3.6rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.range-live[data-counted='true'] .range-note {
+  color: var(--ok);
+}
+
+.range-hold {
+  width: min(240px, 80%);
+  height: 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.range-hold-fill {
+  height: 100%;
+  background: var(--accent);
+}
+
+.range-live[data-counted='true'] .range-hold-fill {
+  background: var(--ok);
+}
+
+.range-keyboard {
+  display: block;
+  width: 100%;
+  margin: 0 0 12px;
+}
+
+.range-key {
+  stroke: #55555f;
+  stroke-width: 0.5;
+}
+
+.range-key.white {
+  fill: #ffffff;
+}
+
+.range-key.black {
+  fill: #26262c;
+}
+
+.range-key.white.within {
+  fill: #cfdcfb;
+}
+
+.range-key.black.within {
+  fill: #4a63a8;
+}
+
+.range-key.held {
+  fill: #2856d9;
+}
+
+.range-key.live {
+  stroke: #e07b00;
+  stroke-width: 1.6;
+}
+
+.range-key-label {
+  fill: var(--muted);
+  font-size: 7px;
+}
+
+.range-result {
+  text-align: center;
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+#range-result-heading:focus {
+  outline: none;
+}
+
+.range-history td {
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .range-key-label {
+    font-size: 10px;
+  }
+
+  /* Semitones: the least useful column when space is short. */
+  .range-history :is(th, td):nth-child(3) {
+    display: none;
+  }
+
+  .range-history :is(th, td) {
+    padding-inline: 4px;
+  }
+}
+
+.range-saved {
+  margin-top: 12px !important;
+}
