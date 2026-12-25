@@ -245,6 +245,45 @@ test('Sing Along: saves songs compressed where that works, and plays and downloa
   await expect(page.getByTestId('song-time')).toContainText('0:03 /');
 });
 
+test('Sing Along: downloads only the chosen splitter, and remembers the choice', async ({ page, browserName }) => {
+  const asked: string[] = [];
+  await page.route('https://huggingface.co/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('./#/sing');
+  const [quick, best] = [page.getByRole('radio', { name: 'Quick' }), page.getByRole('radio', { name: 'Best quality' })];
+  await expect(best).toBeChecked(); // suggested on a computer
+  await quick.check();
+  await page.reload();
+  await expect(quick).toBeChecked();
+  const hasWebAudio = await page.evaluate(() => typeof OfflineAudioContext === 'function');
+  test.skip(!hasWebAudio && !process.env.CI, `${browserName} build has no Web Audio on this OS`);
+
+  const song = { name: 'Song.wav', mimeType: 'audio/wav', buffer: Buffer.from(wavPcm16(fakeMelody([57, 60].map(hz), 0.9, 0.2), SR)) };
+  for (const [choice, files] of [[quick, /spleeter/], [best, /htdemucs/]] as const) {
+    asked.length = 0;
+    await choice.check();
+    await page.getByLabel('Choose a song').setInputFiles(song);
+    await expect(page.locator('.banner')).toContainText('Download failed (503)', { timeout: 20_000 });
+    expect(asked.length).toBeGreaterThan(0);
+    for (const url of asked) expect(url).toMatch(files);
+  }
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
+  test('Sing Along: suggests the quick splitter and fits the screen', async ({ page, browserName }) => {
+    await page.addInitScript(() => {
+      const { matchMedia } = window;
+      window.matchMedia = (q) => (q === '(pointer: coarse)' ? ({ matches: true } as MediaQueryList) : matchMedia.call(window, q));
+    });
+    await page.goto('./#/sing');
+    await expect(page.getByRole('radio', { name: 'Quick' })).toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), browserName).toBeLessThanOrEqual(0);
+  });
+});
+
 test('Sing Along: explains a file it cannot read, and asks for a range when there is none', async ({ page, browserName }) => {
   await page.goto('./#/sing');
   const hasWebAudio = await page.evaluate(() => typeof OfflineAudioContext === 'function');

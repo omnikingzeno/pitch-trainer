@@ -10,6 +10,7 @@
  * get the defaults for them.
  */
 import { useSyncExternalStore } from 'react';
+import type { Splitter } from '../separation/protocol';
 
 export const STORAGE_KEY = 'pitch-trainer:progress';
 export const SCHEMA_VERSION = 1;
@@ -38,6 +39,8 @@ export interface Settings {
     saPc: number;
     /** Concert pitch: A4 in Hz, 430–450. */
     a4Hz: number;
+    /** Which model separates songs; `auto` picks one for the device. */
+    splitter: 'auto' | Splitter;
   };
   intervals: { enabled: number[]; direction: IntervalDirectionSetting };
   noteInKey: {
@@ -97,7 +100,7 @@ export interface Progress {
 
 export function defaultSettings(): Settings {
   return {
-    general: { notation: 'western', saPc: 0, a4Hz: 440 },
+    general: { notation: 'western', saPc: 0, a4Hz: 440, splitter: 'auto' },
     intervals: { enabled: [4, 5, 7, 12], direction: 'ascending' },
     noteInKey: { tonic: 0, mode: 'major', anchor: 'cadence', degrees: [1, 3, 5] },
     chords: { qualities: ['maj', 'min'], inversions: false, playback: 'block' },
@@ -190,6 +193,7 @@ function settings(v: unknown): Settings {
       notation: oneOf(ge.notation, ['western', 'solfege', 'sargam'], d.general.notation),
       saPc: Number.isInteger(ge.saPc) && (ge.saPc as number) >= 0 && (ge.saPc as number) < 12 ? (ge.saPc as number) : d.general.saPc,
       a4Hz: Number.isInteger(ge.a4Hz) && (ge.a4Hz as number) >= A4_MIN_HZ && (ge.a4Hz as number) <= A4_MAX_HZ ? (ge.a4Hz as number) : d.general.a4Hz,
+      splitter: oneOf(ge.splitter, ['auto', 'quick', 'best'], d.general.splitter),
     },
     intervals: {
       enabled: intList(iv.enabled, 1, 12, d.intervals.enabled, 2),

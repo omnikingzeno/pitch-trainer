@@ -6,9 +6,10 @@ import { encodeStereoWav, interleave } from '../audio/stereoWav';
 import { NOTES_VERSION, songRange, type SungNote } from '../audio/songRange';
 import { trackRate, trackSamples } from '../audio/track';
 import { SongView } from '../components/SongView';
+import { SplitterChoice, useSplitter } from '../components/SplitterChoice';
 import { SONG_SAMPLE_RATE, TRACK_GAIN } from '../separation/demucs';
-import { MODEL_BYTES, MODEL_REPO } from '../separation/modelManifest';
-import type { SplitProgress } from '../separation/protocol';
+import { MODEL_REPO, SPLEETER_REPO } from '../separation/modelManifest';
+import type { SplitProgress, Splitter } from '../separation/protocol';
 import { CancelledError, startSplitJob, type SplitJob } from '../separation/separate';
 import { deleteSong, listSongs, loadTracks, replaceTracks, saveSong, tracksBytes, updateSong, type SavedSong, type SavedTracks } from '../state/songStore';
 
@@ -75,6 +76,7 @@ interface OpenSong {
 }
 
 export function SingAlong() {
+  const splitter = useSplitter();
   const [songs, setSongs] = useState<SavedSong[] | null>(null);
   const [open, setOpen] = useState<OpenSong | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -182,7 +184,7 @@ export function SingAlong() {
     }
   };
 
-  const makeSong = (title: string, seconds: number, notes: SungNote[], tracks: SavedTracks): OpenSong => ({
+  const makeSong = (title: string, seconds: number, notes: SungNote[], tracks: SavedTracks, usedSplitter?: Splitter): OpenSong => ({
     song: {
       id: crypto.randomUUID(),
       title,
@@ -193,6 +195,7 @@ export function SingAlong() {
       range: songRange(notes),
       rangeCorrected: false,
       key: 0,
+      splitter: usedSplitter,
       bytes: tracksBytes(tracks),
     },
     tracks,
@@ -202,9 +205,9 @@ export function SingAlong() {
     run(file.name, async () => {
       const song = await decode(file, TRACK_GAIN);
       const seconds = secondsOf(song);
-      const work = (job.current = startSplitJob({ type: 'split', song }, onProgress));
+      const work = (job.current = startSplitJob({ type: 'split', splitter, song }, onProgress));
       const { tracks, notes } = await work.result;
-      return makeSong(titleOf(file), seconds, notes, tracks!);
+      return makeSong(titleOf(file), seconds, notes, tracks!, splitter);
     });
 
   const loadSplitFiles = (voiceTrack: File, musicTrack: File) =>
@@ -309,8 +312,10 @@ export function SingAlong() {
               {progress ? describe(progress, etaSec) : 'Reading the song…'}
             </p>
             <progress className="progress" aria-label="Progress" value={progress ? fractionOf(progress) : undefined} max={1} />
-            {progress?.step === 'split' && progress.backend === 'wasm' && (
-              <p className="muted small">The graphics chip can’t be used here, so this will take much longer than usual.</p>
+            {progress?.step === 'split' && progress.splitter === 'best' && progress.backend === 'wasm' && (
+              <p className="muted small">
+                The graphics chip can’t be used here, so this will take much longer than usual. To save time, cancel and choose Quick instead.
+              </p>
             )}
             <p className="muted small">Keep this page open until it finishes.</p>
             <div className="actions">
@@ -322,6 +327,7 @@ export function SingAlong() {
         ) : (
           <>
             <p>Choose a song from this device, or drop it here. It is processed on your device and never uploaded.</p>
+            <SplitterChoice />
             <label className="button primary file-button">
               Choose a song
               <input
@@ -334,10 +340,7 @@ export function SingAlong() {
                 }}
               />
             </label>
-            <p className="muted small song-hint">
-              The first time, the app downloads a {Math.round(MODEL_BYTES / MB)} MB song splitter and keeps it. A 4-minute song then takes about 2
-              minutes on a typical laptop. Best on a computer: phones may run out of memory. Use music you are allowed to copy.
-            </p>
+            <p className="muted small song-hint">Use music you are allowed to copy.</p>
             <details>
               <summary>Already have separate voice and music files?</summary>
               <div className="controls">
@@ -378,6 +381,7 @@ export function SingAlong() {
                   <br />
                   <small className="muted">
                     {formatTime(s.seconds)} · {Math.max(1, Math.round(s.bytes / MB))} MB on this device
+                    {s.splitter === 'quick' && ' · quick split'}
                     {shrinking === s.id && ' · making it smaller…'}
                   </small>
                 </div>
@@ -396,7 +400,8 @@ export function SingAlong() {
       )}
 
       <p className="muted small">
-        Songs are separated with Demucs by Meta AI, downloaded from <a href={MODEL_REPO}>Hugging Face</a>.
+        Songs are separated with <a href={SPLEETER_REPO}>Spleeter</a> by Deezer (Quick) or <a href={MODEL_REPO}>Demucs</a> by Meta AI (Best quality),
+        downloaded from Hugging Face.
       </p>
     </div>
   );

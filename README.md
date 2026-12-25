@@ -44,8 +44,13 @@ Pick a song from your device and the app separates the singer from the music, ri
 - **Practise:** set the music and the original singer to any volume. Songs you add are kept, ready to open again.
 - **Download:** save the music, the vocals, or the music in your key as WAV files.
 
-The first song downloads a 126 MB separation model. Splitting a 4-minute song takes about 2 minutes on a laptop whose
-browser supports WebGPU, and much longer without it.
+Choose how each song is separated:
+
+| | Quick | Best quality |
+| --- | --- | --- |
+| Download, once | 39 MB | 126 MB |
+| Time for a 4-minute song | under a minute on most computers | about 2 minutes on a laptop with WebGPU, much longer without it or on a phone |
+| Sound | some of the singer may stay in the music | cleaner, and drums keep their sound when the key changes |
 
 ### Also included
 

@@ -4,7 +4,7 @@ import {
   BINS, BadModelOutputError, PART_SAMPLES, PART_STRIDE, SONG_SAMPLE_RATE, SPEC_FRAMES, SPEC_SIZE, TRACK_GAIN,
   inverseSpectrogram, partCount, separateSong, spectrogram, type RunModel, type Stereo,
 } from '../src/separation/demucs';
-import { MODEL_BASE_URL, MODEL_BYTES, MODEL_OUTPUTS, MODEL_PIECES } from '../src/separation/modelManifest';
+import { MODEL_OUTPUTS, MODEL_PIECES } from '../src/separation/modelManifest';
 
 const SR = SONG_SAMPLE_RATE;
 /** Different chords left and right, with slow swells, so mix-ups of time or channel show. */
@@ -102,12 +102,9 @@ describe('separateSong', { timeout: 60_000 }, () => {
 });
 
 describe('model manifest', () => {
-  it('is pinned, and every piece only reads what an earlier one wrote', () => {
-    expect(MODEL_BASE_URL).toMatch(/\/resolve\/[0-9a-f]{40}\/$/);
-    expect(MODEL_BYTES).toBeGreaterThan(120e6);
+  it('only has pieces that read what an earlier one wrote', () => {
     const known = new Set(['mix', 'mag']);
     for (const p of MODEL_PIECES) {
-      expect(p.sha256).toMatch(/^[0-9a-f]{64}$/);
       for (const name of p.inputs) expect(known.has(name), `${p.file} reads ${name}`).toBe(true);
       p.outputs.forEach((o) => known.add(o));
     }

@@ -1,10 +1,11 @@
-/** Downloads, checks, caches and runs the separation model (worker side). */
+/** Downloads, checks, caches and runs the separation models (worker side). */
 import * as ort from 'onnxruntime-web/webgpu';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import { freeNow } from './freeNow';
 import { recycleGpuBuffers, type GpuClasses } from './gpuMemory';
 import { BINS, PART_SAMPLES, SPEC_FRAMES, type RunModel } from './demucs';
-import { MODEL_BASE_URL, MODEL_BYTES, MODEL_OUTPUTS, MODEL_PIECES } from './modelManifest';
+import { MODEL_OUTPUTS, MODEL_PIECES, downloadBytes, type ModelDownload } from './modelManifest';
+import { QUICK_BINS, QUICK_FRAMES, type RunQuickModel } from './spleeter';
 
 const CACHE_NAME = 'song-split-model-v1';
 
@@ -59,36 +60,38 @@ async function download(url: string, onBytes: (n: number) => void, expectedSha?:
   return data;
 }
 
-const pieceUrl = (i: number) => MODEL_BASE_URL + MODEL_PIECES[i].file;
 const runtimeUrl = () => new URL(wasmUrl, self.location.href).href;
 
 /** The downloaded files. They stay on disk and are read one at a time, to save memory. */
 export interface ModelFiles {
   runtime(): Promise<ArrayBuffer>;
-  piece(i: number): Promise<ArrayBuffer>;
+  model(i: number): Promise<ArrayBuffer>;
   /** Say that a file has been used, so that its memory can go. */
   release(data: ArrayBuffer): void;
 }
 
 /** Download whatever is not on this device yet. */
-export async function loadModelFiles(onProgress: (loaded: number, total: number) => void): Promise<ModelFiles> {
+export async function loadModelFiles(model: ModelDownload, onProgress: (loaded: number, total: number) => void): Promise<ModelFiles> {
+  const { files } = model;
+  const total = downloadBytes(model);
+  const urlOf = (i: number) => model.baseUrl + files[i].file;
   const cache = await openCache();
   /** Files the browser would not store. */
   const unsaved = new Map<string, ArrayBuffer>();
   let loaded = 0;
-  const count = (n: number) => onProgress(Math.min((loaded += n), MODEL_BYTES), MODEL_BYTES);
-  const fetchFile = async (url: string, onBytes: (n: number) => void, sha?: string) => {
-    if (await cache?.match(url)) return onBytes(MODEL_PIECES.find((p) => url.endsWith(p.file))?.bytes ?? 0);
+  const count = (n: number) => onProgress(Math.min((loaded += n), total), total);
+  const fetchFile = async (url: string, bytes: number, onBytes: (n: number) => void, sha?: string) => {
+    if (await cache?.match(url)) return onBytes(bytes);
     const data = await download(url, onBytes, sha);
     const saved = cache ? await cache.put(url, new Response(data)).then(() => true, () => false) : false;
     if (!saved) unsaved.set(url, data);
   };
-  await fetchFile(runtimeUrl(), () => {});
+  await fetchFile(runtimeUrl(), 0, () => {});
   let next = 0;
   const lane = async () => {
-    while (next < MODEL_PIECES.length) {
+    while (next < files.length) {
       const i = next++;
-      await fetchFile(pieceUrl(i), count, MODEL_PIECES[i].sha256);
+      await fetchFile(urlOf(i), files[i].bytes, count, files[i].sha256);
     }
   };
   await Promise.all([lane(), lane(), lane(), lane()]);
@@ -98,24 +101,59 @@ export async function loadModelFiles(onProgress: (loaded: number, total: number)
   const kept = new Set(unsaved.values());
   return {
     runtime: () => read(runtimeUrl()),
-    piece: (i) => read(pieceUrl(i), MODEL_PIECES[i].sha256),
+    model: (i) => read(urlOf(i), files[i].sha256),
     release: (data) => {
       if (!kept.has(data)) freeNow(data);
     },
   };
 }
 
-/** Frees graphics memory between the model's pieces; set up once, before the GPU is first used. */
-let freeGpuMemory: (() => Promise<void>) | null = null;
-
-export async function createRunner(files: ModelFiles, backend: Backend): Promise<{ run: RunModel; release(): Promise<void> }> {
-  if (backend === 'webgpu') freeGpuMemory ??= recycleGpuBuffers(self as unknown as GpuClasses);
+/** Get ONNX Runtime ready to start with the first model that is created. Returns what to call after that. */
+async function startRuntime(files: ModelFiles): Promise<() => void> {
   const runtime = await files.runtime();
   ort.env.wasm.wasmBinary = runtime;
   // Threads need cross-origin isolation, which GitHub Pages does not offer.
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
   ort.env.logLevel = 'error';
+  return () => {
+    ort.env.wasm.wasmBinary = undefined; // only needed to start up
+    files.release(runtime);
+  };
+}
 
+/** Spleeter, always on the CPU: it is small enough, and that works on every device. */
+export async function createQuickRunner(files: ModelFiles): Promise<{ run: RunQuickModel; release(): Promise<void> }> {
+  const started = await startRuntime(files);
+  const sessions: ort.InferenceSession[] = [];
+  const release = async () => {
+    for (const s of sessions.splice(0)) await s.release();
+  };
+  try {
+    for (const i of [0, 1]) {
+      const data = await files.model(i);
+      sessions.push(await ort.InferenceSession.create(new Uint8Array(data), { logSeverityLevel: 3, executionProviders: ['wasm'] }));
+      files.release(data);
+      if (i === 0) started();
+    }
+  } catch (err) {
+    await release().catch(() => undefined);
+    throw err;
+  }
+  const run: RunQuickModel = async (magnitudes) => {
+    const x = new ort.Tensor('float32', magnitudes, [2, 1, QUICK_FRAMES, QUICK_BINS]);
+    const [voice, music] = [await sessions[0].run({ x }), await sessions[1].run({ x })];
+    return { voice: voice.y.data as Float32Array, music: music.y.data as Float32Array };
+  };
+  return { run, release };
+}
+
+/** Frees graphics memory between the model's pieces; set up once, before the GPU is first used. */
+let freeGpuMemory: (() => Promise<void>) | null = null;
+
+/** HTDemucs. */
+export async function createRunner(files: ModelFiles, backend: Backend): Promise<{ run: RunModel; release(): Promise<void> }> {
+  if (backend === 'webgpu') freeGpuMemory ??= recycleGpuBuffers(self as unknown as GpuClasses);
+  const started = await startRuntime(files);
   const logSeverityLevel = 3; // errors only: it warns about the CPU nodes we ask for
   const gpu = { name: 'webgpu', storageBufferCacheMode: 'disabled' } as const;
   const sessions: ort.InferenceSession[] = [];
@@ -125,7 +163,7 @@ export async function createRunner(files: ModelFiles, backend: Backend): Promise
   };
   try {
     for (const i of MODEL_PIECES.keys()) {
-      const data = await files.piece(i);
+      const data = await files.model(i);
       sessions.push(
         await ort.InferenceSession.create(
           new Uint8Array(data),
@@ -140,10 +178,7 @@ export async function createRunner(files: ModelFiles, backend: Backend): Promise
         ),
       );
       files.release(data);
-      if (i === 0) {
-        ort.env.wasm.wasmBinary = undefined; // only needed to start up
-        files.release(runtime);
-      }
+      if (i === 0) started();
     }
   } catch (err) {
     await release().catch(() => undefined);

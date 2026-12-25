@@ -5,6 +5,7 @@
 import type { OpusTrack } from '../audio/opus';
 import type { NoteRange, SungNote } from '../audio/songRange';
 import { trackBytes, type Track } from '../audio/track';
+import type { Splitter } from '../separation/protocol';
 
 export interface SavedSong {
   id: string;
@@ -19,6 +20,8 @@ export interface SavedSong {
   rangeCorrected: boolean;
   /** Key the user last practised in, in semitones from the original. */
   key: number;
+  /** What separated it; missing if the user brought separate files, and on older songs. */
+  splitter?: Splitter;
   bytes: number;
   /** Whether the tracks were compressed; false if that did not work, missing if not tried yet. */
   compressed?: boolean;

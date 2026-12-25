@@ -1,16 +1,26 @@
 /**
- * HTDemucs split into chained ONNX pieces, pinned to one revision. The files are
- * downloaded on first use and checked against these hashes; none are bundled.
+ * The separation models, each pinned to one revision. The files are downloaded
+ * on first use and checked against these hashes; none are bundled.
  */
-export interface ModelPiece {
+export interface ModelFile {
   file: string;
   bytes: number;
   sha256: string;
+}
+
+/** What to download for a model. */
+export interface ModelDownload {
+  baseUrl: string;
+  files: readonly ModelFile[];
+}
+
+export interface ModelPiece extends ModelFile {
   /** Tensor names: read from the inputs or an earlier piece, and written for later ones. */
   inputs: readonly string[];
   outputs: readonly string[];
 }
 
+/** HTDemucs, split into chained ONNX pieces. */
 export const MODEL_REPO = 'https://huggingface.co/monteslu/htdemucs-web-onnx';
 export const MODEL_BASE_URL = `${MODEL_REPO}/resolve/a4a57cc0cf707e5b9a3e6ad3c2c4b21fcbe608c1/`;
 
@@ -167,4 +177,16 @@ export const MODEL_PIECES: readonly ModelPiece[] = [
   },
 ];
 
-export const MODEL_BYTES = MODEL_PIECES.reduce((sum, p) => sum + p.bytes, 0);
+export const DEMUCS: ModelDownload = { baseUrl: MODEL_BASE_URL, files: MODEL_PIECES };
+
+/** Spleeter's two-track model: one file finds the voice, the other the music. */
+export const SPLEETER_REPO = 'https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16';
+export const SPLEETER: ModelDownload = {
+  baseUrl: `${SPLEETER_REPO}/resolve/93ba771920ade509f8cbd6825b1a90856c797e08/`,
+  files: [
+    { file: 'vocals.fp16.onnx', bytes: 19681017, sha256: '24cef84aedcd1fe87c0b743ef3370ad34dc1fabf6c9014d6128a75a538c7b668' },
+    { file: 'accompaniment.fp16.onnx', bytes: 19681024, sha256: 'd14cea55793cc531a5875f5f4da08207d1c5ab9292e8e0099a104eecb014fcc0' },
+  ],
+};
+
+export const downloadBytes = (model: ModelDownload) => model.files.reduce((sum, f) => sum + f.bytes, 0);

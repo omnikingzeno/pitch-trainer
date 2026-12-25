@@ -1018,6 +1018,31 @@ summary {
   cursor: pointer;
 }
 
+.splitter-choice legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.splitter-choice .radio {
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.splitter-choice .radio:has(input:checked) {
+  border-color: var(--accent);
+}
+
+.splitter-choice input {
+  margin-top: 4px;
+}
+
+.splitter-choice ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+
 .link-list {
   margin: 0;
   padding-left: 1.2em;

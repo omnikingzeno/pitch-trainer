@@ -4,16 +4,14 @@
  * song into overlapping parts. Pure functions; the model itself is passed in.
  */
 
+import { FFT_SIZE, HOP, fft, hann } from './fft';
 import { freeNow } from './freeNow';
 
 export const SONG_SAMPLE_RATE = 44100;
 /** Samples per part (7.8 s); fixed by the model. */
 export const PART_SAMPLES = 343980;
-/** Parts overlap by a quarter and are cross-faded. */
-export const PART_STRIDE = Math.floor(PART_SAMPLES * 0.75);
-const FFT_SIZE = 4096;
-const FFT_BITS = 12;
-const HOP = 1024;
+/** Parts overlap by a tenth and are cross-faded; more takes longer without sounding better. */
+export const PART_STRIDE = Math.floor(PART_SAMPLES * 0.9);
 /** The model ignores the Nyquist bin. */
 export const BINS = FFT_SIZE / 2;
 export const SPEC_FRAMES = Math.ceil(PART_SAMPLES / HOP);
@@ -46,52 +44,11 @@ export interface ModelOutput {
 export type RunModel = (mix: Float32Array, spec: Float32Array) => Promise<ModelOutput>;
 
 // ---------------------------------------------------------------------------
-// FFT and spectrogram
+// Spectrogram
 // ---------------------------------------------------------------------------
 
-const hann = Float64Array.from({ length: FFT_SIZE }, (_, n) => 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / FFT_SIZE));
-const cosTable = Float64Array.from({ length: FFT_SIZE / 2 }, (_, k) => Math.cos((2 * Math.PI * k) / FFT_SIZE));
-const sinTable = Float64Array.from({ length: FFT_SIZE / 2 }, (_, k) => Math.sin((2 * Math.PI * k) / FFT_SIZE));
-const bitReversed = Uint16Array.from({ length: FFT_SIZE }, (_, i) => {
-  let r = 0;
-  for (let b = 0; b < FFT_BITS; b++) r |= ((i >> b) & 1) << (FFT_BITS - 1 - b);
-  return r;
-});
 /** Orthonormal scaling, as the model was trained with. */
 const SCALE = 1 / Math.sqrt(FFT_SIZE);
-
-/** In-place radix-2 FFT. */
-function fft(re: Float64Array, im: Float64Array, inverse: boolean): void {
-  for (let i = 0; i < FFT_SIZE; i++) {
-    const j = bitReversed[i];
-    if (j <= i) continue;
-    const r = re[i];
-    const m = im[i];
-    re[i] = re[j];
-    im[i] = im[j];
-    re[j] = r;
-    im[j] = m;
-  }
-  const sign = inverse ? 1 : -1;
-  for (let len = 2; len <= FFT_SIZE; len <<= 1) {
-    const half = len >> 1;
-    const step = FFT_SIZE / len;
-    for (let i = 0; i < FFT_SIZE; i += len) {
-      for (let k = 0; k < half; k++) {
-        const c = cosTable[k * step];
-        const s = sign * sinTable[k * step];
-        const a = i + k;
-        const b = a + half;
-        const x = re[b] * c - im[b] * s;
-        const y = re[b] * s + im[b] * c;
-        re[b] = re[a] - x;
-        im[b] = im[a] - y;
-        re[a] += x;
-        im[a] += y;
-      }
-    }
-  }
-}
 
 /** Spectrogram of one part, laid out [L re, L im, R re, R im][bin][frame]. */
 export function spectrogram(part: Stereo): Float32Array {
@@ -165,8 +122,9 @@ export function inverseSpectrogram(spec: Float32Array, offset = 0): [Float32Arra
 /** Tracks as interleaved 16-bit stereo, all TRACK_GAIN below the original. */
 export interface SplitTracks {
   voice: Int16Array;
-  drums: Int16Array;
-  /** Everything else: original − voice − drums. */
+  /** Null if the model does not tell them apart. */
+  drums: Int16Array | null;
+  /** Everything else, so that all tracks add up to the original. */
   band: Int16Array;
 }
 
@@ -210,13 +168,13 @@ function sumsToMix(part: Stereo, waves: readonly Stereo[]): boolean {
   return 10 * Math.log10(signal / (error + 1e-12)) >= MIN_SUM_TO_MIX_DB;
 }
 
-const toInt16 = (x: number) => Math.round(Math.max(-32767, Math.min(32767, x)));
+export const toInt16 = (x: number) => Math.round(Math.max(-32767, Math.min(32767, x)));
 
 /**
  * Split a whole song, given like the tracks: interleaved, TRACK_GAIN below the
  * original. Only one part's worth of audio is held in floating point.
  */
-export async function separateSong(song: Int16Array, runModel: RunModel, onPart: (done: number, total: number) => void = () => {}): Promise<SplitTracks> {
+export async function separateSong(song: Int16Array, runModel: RunModel, onPart: (done: number, total: number) => void = () => {}): Promise<SplitTracks & { drums: Int16Array }> {
   const length = song.length / 2;
   const total = partCount(length);
 
@@ -231,7 +189,7 @@ export async function separateSong(song: Int16Array, runModel: RunModel, onPart:
   const mean = sum / length;
   const std = Math.sqrt(Math.max(0, squares / length - mean * mean)) + 1e-8;
 
-  const tracks: SplitTracks = { voice: new Int16Array(length * 2), drums: new Int16Array(length * 2), band: new Int16Array(length * 2) };
+  const tracks = { voice: new Int16Array(length * 2), drums: new Int16Array(length * 2), band: new Int16Array(length * 2) };
   const sources = [VOCALS, DRUMS];
   // Cross-faded sums from the current part's start: voice L, R, drums L, R.
   const pending = Array.from({ length: 4 }, () => new Float32Array(PART_SAMPLES));
