@@ -10,6 +10,7 @@ import { encodeStereoWav } from '../audio/stereoWav';
 import { trackRate, trackSamples, trackWav } from '../audio/track';
 import type { SavedSong, SavedTracks } from '../state/songStore';
 import { latestVocalRange, useProgress } from '../state/progressStore';
+import { MelodyGraph } from './MelodyGraph';
 import { RangeKeyboard } from './RangeKeyboard';
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -155,6 +156,23 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
             {formatTime(position)} / {formatTime(song.seconds)}
           </span>
         </div>
+        <div className="song-key" role="group" aria-label="Key">
+          <button className="button icon" onClick={() => setKey(song.key - 1)} disabled={song.key <= -MAX_KEY_SHIFT} aria-label="Lower the key">
+            −
+          </button>
+          <strong role="status" data-testid="song-key">
+            {keyName(song.key)}
+          </strong>
+          <button className="button icon" onClick={() => setKey(song.key + 1)} disabled={song.key >= MAX_KEY_SHIFT} aria-label="Raise the key">
+            +
+          </button>
+          {song.key !== 0 && (
+            <button className="link-button" onClick={() => setKey(0)}>
+              Back to the original
+            </button>
+          )}
+        </div>
+        <MelodyGraph song={song} playing={playing} getPosition={() => player.current?.position ?? position} format={fmt} />
         <div className="controls">
           <Volume
             label="Music"
@@ -172,22 +190,6 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
               player.current?.setVoiceVolume(v / 100);
             }}
           />
-        </div>
-        <div className="song-key" role="group" aria-label="Key">
-          <button className="button icon" onClick={() => setKey(song.key - 1)} disabled={song.key <= -MAX_KEY_SHIFT} aria-label="Lower the key">
-            −
-          </button>
-          <strong role="status" data-testid="song-key">
-            {keyName(song.key)}
-          </strong>
-          <button className="button icon" onClick={() => setKey(song.key + 1)} disabled={song.key >= MAX_KEY_SHIFT} aria-label="Raise the key">
-            +
-          </button>
-          {song.key !== 0 && (
-            <button className="link-button" onClick={() => setKey(0)}>
-              Back to the original
-            </button>
-          )}
         </div>
       </section>
 

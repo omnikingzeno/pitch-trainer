@@ -1,9 +1,9 @@
-import type { SungNote } from '../audio/songRange';
+import type { Melody } from '../audio/songRange';
 import type { SavedTracks } from '../state/songStore';
 import type { SplitProgress, SplitRequest, SplitResponse } from './protocol';
 
 export interface SplitJob {
-  result: Promise<{ tracks: SavedTracks | null; notes: SungNote[] }>;
+  result: Promise<{ tracks: SavedTracks | null; melody: Melody }>;
   cancel(): void;
 }
 
@@ -15,11 +15,11 @@ export class CancelledError extends Error {
 export function startSplitJob(request: SplitRequest, onProgress: (p: SplitProgress) => void): SplitJob {
   const worker = new Worker(new URL('./separation.worker.ts', import.meta.url), { type: 'module' });
   let cancel = () => {};
-  const result = new Promise<{ tracks: SavedTracks | null; notes: SungNote[] }>((resolve, reject) => {
+  const result = new Promise<{ tracks: SavedTracks | null; melody: Melody }>((resolve, reject) => {
     cancel = () => reject(new CancelledError('Cancelled'));
     worker.onmessage = ({ data }: MessageEvent<SplitResponse>) => {
       if (data.type === 'progress') onProgress(data.progress);
-      else if (data.type === 'done') resolve({ tracks: data.tracks, notes: data.notes });
+      else if (data.type === 'done') resolve({ tracks: data.tracks, melody: data.melody });
       else reject(new Error(data.message));
     };
     worker.onerror = (e) => reject(new Error(e.message || 'The splitter stopped unexpectedly. The song may need more memory than this device has.'));

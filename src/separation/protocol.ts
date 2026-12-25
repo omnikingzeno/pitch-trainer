@@ -1,4 +1,4 @@
-import type { SungNote } from '../audio/songRange';
+import type { Melody } from '../audio/songRange';
 import type { SavedTracks } from '../state/songStore';
 import type { Backend } from './modelRunner';
 
@@ -19,5 +19,5 @@ export type SplitProgress =
 
 export type SplitResponse =
   | { type: 'progress'; progress: SplitProgress }
-  | { type: 'done'; tracks: SavedTracks | null; notes: SungNote[] }
+  | { type: 'done'; tracks: SavedTracks | null; melody: Melody }
   | { type: 'error'; message: string };

@@ -13,6 +13,8 @@ export interface SavedSong {
   addedAt: string;
   seconds: number;
   notes: SungNote[];
+  /** The song's tuning, in semitones from A4 = 440 Hz; found along with the notes. */
+  tuning?: number;
   /** NOTES_VERSION when the notes were found; missing on the oldest songs. */
   notesVersion?: number;
   /** The melody's range; null if no singing was found. May be corrected by the user. */

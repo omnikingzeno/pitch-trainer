@@ -145,7 +145,8 @@ export class SongPlayer {
   /** What is being heard now, in seconds into the song. */
   get position(): number {
     if (!this.isPlaying || this.startedAt === null) return this.offset;
-    const heard = this.ctx.currentTime - this.startedAt - this.band.latency;
+    // Sound takes a while to reach the ears, above all with wireless headphones. Not every browser says how long.
+    const heard = this.ctx.currentTime - this.startedAt - this.band.latency - (this.ctx.outputLatency || 0);
     return Math.min(this.duration, this.offset + Math.max(0, heard));
   }
 

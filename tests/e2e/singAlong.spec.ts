@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { fakeMelody, wavPcm16 } from './fakeMic';
+import { fakeMelody, launchWithFakeMic, wavPcm16 } from './fakeMic';
 
 const SR = 48000; // fakeMic's rate
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
@@ -290,6 +290,52 @@ test.describe('on a phone', () => {
     await expect(page.getByRole('radio', { name: 'Quick' })).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), browserName).toBeLessThanOrEqual(0);
   });
+});
+
+/** Open a song made of these notes (MIDI), each held for this long. */
+async function openMelody(page: Page, midis: number[], noteSec: number) {
+  const melody = fakeMelody(midis.map(hz), noteSec, 0.2);
+  const file = (name: string) => ({ name, mimeType: 'audio/wav', buffer: Buffer.from(wavPcm16(melody, SR)) });
+  await page.getByText('Already have separate voice and music files?').click();
+  await page.getByLabel('Vocals file').setInputFiles(file('Tune - vocals.wav'));
+  await page.getByLabel('Music file').setInputFiles(file('Tune - music.wav'));
+  await page.getByRole('button', { name: 'Open these files' }).click();
+  await expect(page.getByTestId('melody-graph')).toBeVisible({ timeout: 20_000 });
+}
+
+test('Sing Along: shows the song’s note and the singer’s, in any key and octave', async ({ browserName, baseURL }, testInfo) => {
+  test.skip(browserName !== 'chromium', 'Fake audio capture is a Chromium feature');
+  const browser = await launchWithFakeMic(testInfo.outputPath('fake-voice.wav')); // keeps singing A3
+  try {
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(new URL('#/sing', baseURL).href);
+    await openMelody(page, [69], 20); // A4, an octave above the singer
+    const [song, you, hint] = ['song', 'you', 'hint'].map((id) => page.getByTestId(`melody-${id}`));
+
+    // Stored with the song: there before anything plays.
+    await page.getByLabel('Position').fill('5');
+    await expect(song).toHaveText('A4');
+    await expect(you).toHaveCount(0);
+
+    await page.getByRole('button', { name: '▶ Play' }).click();
+    await page.getByRole('button', { name: '🎤 Show my voice' }).click();
+    await expect(you).toHaveText('A3', { timeout: 10_000 });
+    await expect(hint).toHaveText('in tune, an octave lower');
+    // In a key two semitones up, the same singing is too low.
+    await page.getByRole('button', { name: 'Raise the key' }).click();
+    await page.getByRole('button', { name: 'Raise the key' }).click();
+    await expect(song).toHaveText('B4');
+    await expect(hint).toHaveText('too low, an octave lower', { timeout: 10_000 });
+    await expect(you).toHaveText('A3');
+
+    await page.getByRole('button', { name: 'Stop microphone' }).click();
+    await expect(you).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
 });
 
 test('Sing Along: explains a file it cannot read, and asks for a range when there is none', async ({ page, browserName }) => {

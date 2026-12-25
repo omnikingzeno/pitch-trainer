@@ -1,4 +1,4 @@
-import { findSungNotes } from '../audio/songRange';
+import { findMelody } from '../audio/songRange';
 import { encodeStereoWav } from '../audio/stereoWav';
 import { BadModelOutputError, SONG_SAMPLE_RATE, partCount, separateSong, type SplitTracks } from './demucs';
 import { DEMUCS, SPLEETER } from './modelManifest';
@@ -56,9 +56,9 @@ self.onmessage = async ({ data }: MessageEvent<SplitRequest>) => {
   try {
     const tracks = data.type === 'split' ? await split(data.song, data.splitter) : null;
     const [voice, sampleRate] = data.type === 'split' ? [tracks!.voice, SONG_SAMPLE_RATE] : [data.voice, data.sampleRate];
-    const notes = findSungNotes(voice, sampleRate, (fraction) => report({ step: 'notes', fraction }));
+    const melody = findMelody(voice, sampleRate, (fraction) => report({ step: 'notes', fraction }));
     // As files, so that the browser can keep them outside the page's memory.
-    post({ type: 'done', tracks: tracks && { voice: wav(tracks.voice), drums: tracks.drums && wav(tracks.drums), band: wav(tracks.band) }, notes });
+    post({ type: 'done', tracks: tracks && { voice: wav(tracks.voice), drums: tracks.drums && wav(tracks.drums), band: wav(tracks.band) }, melody });
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
   }

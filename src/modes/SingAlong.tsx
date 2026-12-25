@@ -3,7 +3,7 @@ import { formatTime } from '../audio/formatTime';
 import { compressTracks, type CompressJob } from '../audio/compressTracks';
 import { canCompress } from '../audio/opus';
 import { encodeStereoWav, interleave } from '../audio/stereoWav';
-import { NOTES_VERSION, songRange, type SungNote } from '../audio/songRange';
+import { NOTES_VERSION, songRange, type Melody } from '../audio/songRange';
 import { trackRate, trackSamples } from '../audio/track';
 import { SongView } from '../components/SongView';
 import { SplitterChoice, useSplitter } from '../components/SplitterChoice';
@@ -184,13 +184,14 @@ export function SingAlong() {
     }
   };
 
-  const makeSong = (title: string, seconds: number, notes: SungNote[], tracks: SavedTracks, usedSplitter?: Splitter): OpenSong => ({
+  const makeSong = (title: string, seconds: number, { notes, tuning }: Melody, tracks: SavedTracks, usedSplitter?: Splitter): OpenSong => ({
     song: {
       id: crypto.randomUUID(),
       title,
       addedAt: new Date().toISOString(),
       seconds,
       notes,
+      tuning,
       notesVersion: NOTES_VERSION,
       range: songRange(notes),
       rangeCorrected: false,
@@ -206,8 +207,8 @@ export function SingAlong() {
       const song = await decode(file, TRACK_GAIN);
       const seconds = secondsOf(song);
       const work = (job.current = startSplitJob({ type: 'split', splitter, song }, onProgress));
-      const { tracks, notes } = await work.result;
-      return makeSong(titleOf(file), seconds, notes, tracks!, splitter);
+      const { tracks, melody } = await work.result;
+      return makeSong(titleOf(file), seconds, melody, tracks!, splitter);
     });
 
   const loadSplitFiles = (voiceTrack: File, musicTrack: File) =>
@@ -220,8 +221,8 @@ export function SingAlong() {
       if (Math.abs(secondsOf(voice) - seconds) > 2) throw new Error('These two files have different lengths, so they are probably not from the same song.');
       const tracks: SavedTracks = { voice: encodeStereoWav(voice, SONG_SAMPLE_RATE), drums: null, band };
       const work = (job.current = startSplitJob({ type: 'notes', voice, sampleRate: SONG_SAMPLE_RATE }, onProgress));
-      const { notes } = await work.result;
-      return makeSong(titleOf(musicTrack), seconds, notes, tracks);
+      const { melody } = await work.result;
+      return makeSong(titleOf(musicTrack), seconds, melody, tracks);
     });
 
   const openSaved = async (song: SavedSong) => {
@@ -242,9 +243,9 @@ export function SingAlong() {
       const voice = await trackSamples(tracks.voice);
       if (openSong.current?.id !== id) return;
       const work = (recheck.current = startSplitJob({ type: 'notes', voice, sampleRate: trackRate(tracks.voice) }, () => {}));
-      const { notes } = await work.result;
+      const { notes, tuning } = (await work.result).melody;
       const song = openSong.current; // with any changes made meanwhile
-      if (song?.id === id) change({ ...song, notes, notesVersion: NOTES_VERSION, range: song.rangeCorrected ? song.range : songRange(notes) });
+      if (song?.id === id) change({ ...song, notes, tuning, notesVersion: NOTES_VERSION, range: song.rangeCorrected ? song.range : songRange(notes) });
     } catch {
       // The old notes stay; the next opening tries again.
     } finally {

@@ -147,11 +147,11 @@ describe('pitch history ring buffer', () => {
 
 describe('general preferences', () => {
   it('defaults to Western, Sa = C, A4 = 440 and validates stored values', () => {
-    expect(defaultProgress().settings.general).toEqual({ notation: 'western', saPc: 0, a4Hz: 440, splitter: 'auto' });
-    const ok = parseProgress(JSON.stringify({ version: 1, settings: { general: { notation: 'sargam', saPc: 7, a4Hz: 442, splitter: 'quick' } } }));
-    expect(ok.settings.general).toEqual({ notation: 'sargam', saPc: 7, a4Hz: 442, splitter: 'quick' });
-    const bad = parseProgress(JSON.stringify({ version: 1, settings: { general: { notation: 'klingon', saPc: 12, a4Hz: 466, splitter: 'other' } } }));
-    expect(bad.settings.general).toEqual({ notation: 'western', saPc: 0, a4Hz: 440, splitter: 'auto' });
+    expect(defaultProgress().settings.general).toEqual({ notation: 'western', saPc: 0, a4Hz: 440, splitter: 'auto', voiceDelayMs: 0 });
+    const ok = parseProgress(JSON.stringify({ version: 1, settings: { general: { notation: 'sargam', saPc: 7, a4Hz: 442, splitter: 'quick', voiceDelayMs: 120 } } }));
+    expect(ok.settings.general).toEqual({ notation: 'sargam', saPc: 7, a4Hz: 442, splitter: 'quick', voiceDelayMs: 120 });
+    const bad = parseProgress(JSON.stringify({ version: 1, settings: { general: { notation: 'klingon', saPc: 12, a4Hz: 466, splitter: 'other', voiceDelayMs: 9000 } } }));
+    expect(bad.settings.general).toEqual({ notation: 'western', saPc: 0, a4Hz: 440, splitter: 'auto', voiceDelayMs: 0 });
   });
 
   it('SCALE_STEPS sanity for the degree tests', () => {

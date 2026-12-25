@@ -31,6 +31,8 @@ export type ChordPlaybackSetting = 'block' | 'arpeggio';
 export type NotationSetting = 'western' | 'solfege' | 'sargam';
 export const A4_MIN_HZ = 430;
 export const A4_MAX_HZ = 450;
+export const VOICE_DELAY_MIN_MS = -200;
+export const VOICE_DELAY_MAX_MS = 500;
 
 export interface Settings {
   general: {
@@ -41,6 +43,8 @@ export interface Settings {
     a4Hz: number;
     /** Which model separates songs; `auto` picks one for the device. */
     splitter: 'auto' | Splitter;
+    /** Singing along: how much too late the singer's voice arrives, beyond what the app can tell. */
+    voiceDelayMs: number;
   };
   intervals: { enabled: number[]; direction: IntervalDirectionSetting };
   noteInKey: {
@@ -100,7 +104,7 @@ export interface Progress {
 
 export function defaultSettings(): Settings {
   return {
-    general: { notation: 'western', saPc: 0, a4Hz: 440, splitter: 'auto' },
+    general: { notation: 'western', saPc: 0, a4Hz: 440, splitter: 'auto', voiceDelayMs: 0 },
     intervals: { enabled: [4, 5, 7, 12], direction: 'ascending' },
     noteInKey: { tonic: 0, mode: 'major', anchor: 'cadence', degrees: [1, 3, 5] },
     chords: { qualities: ['maj', 'min'], inversions: false, playback: 'block' },
@@ -194,6 +198,10 @@ function settings(v: unknown): Settings {
       saPc: Number.isInteger(ge.saPc) && (ge.saPc as number) >= 0 && (ge.saPc as number) < 12 ? (ge.saPc as number) : d.general.saPc,
       a4Hz: Number.isInteger(ge.a4Hz) && (ge.a4Hz as number) >= A4_MIN_HZ && (ge.a4Hz as number) <= A4_MAX_HZ ? (ge.a4Hz as number) : d.general.a4Hz,
       splitter: oneOf(ge.splitter, ['auto', 'quick', 'best'], d.general.splitter),
+      voiceDelayMs:
+        Number.isInteger(ge.voiceDelayMs) && (ge.voiceDelayMs as number) >= VOICE_DELAY_MIN_MS && (ge.voiceDelayMs as number) <= VOICE_DELAY_MAX_MS
+          ? (ge.voiceDelayMs as number)
+          : d.general.voiceDelayMs,
     },
     intervals: {
       enabled: intList(iv.enabled, 1, 12, d.intervals.enabled, 2),

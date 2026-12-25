@@ -116,7 +116,7 @@ describe.skipIf(!AVAILABLE)('real-voice regression (Vocadito, 40 clips)', () => 
         detectorCounts: accumulate(emptyCounts(), ref, detector),
         needleCounts: accumulate(emptyCounts(), ref, needle, -NEEDLE_LAG_MS),
         heldNotes: [...finder.notes],
-        melody: songRange(groupNotes(pitchCurve(rows.map((r) => r.frame), sampleRate)))!,
+        melody: songRange(groupNotes(pitchCurve(rows.map((r) => r.frame), sampleRate)).notes)!,
       });
     }
     const det = metrics(mergeCounts(clips.map((c) => c.detectorCounts)));
@@ -186,7 +186,7 @@ describe.skipIf(!AVAILABLE)('real-voice regression (Vocadito, 40 clips)', () => 
     const off: string[] = [];
     const invented: string[] = [];
     for (const c of clips) {
-      const sung = groupNotes(Array.from(c.ref.hz, (hz, i) => ({ t: c.ref.times[i] * 1000, midi: hzToMidi(hz) })).filter((p) => Number.isFinite(p.midi)));
+      const sung = groupNotes(Array.from(c.ref.hz, (hz, i) => ({ t: c.ref.times[i] * 1000, midi: hzToMidi(hz) })).filter((p) => Number.isFinite(p.midi))).notes;
       const truth = songRange(sung)!;
       const all = [...timePerNote(sung).keys()];
       const text = `#${c.id} annotated ${truth.low}–${truth.high}, heard ${c.melody.low}–${c.melody.high}`;

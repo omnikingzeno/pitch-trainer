@@ -13,7 +13,13 @@ export interface SungNote {
 }
 
 /** Raise this when notes are found differently, so that saved songs are checked again. */
-export const NOTES_VERSION = 2;
+export const NOTES_VERSION = 3;
+
+export interface Melody {
+  notes: SungNote[];
+  /** How far the song is tuned from A4 = 440 Hz, in semitones (−0.5 to 0.5). */
+  tuning: number;
+}
 
 export interface NoteRange {
   low: number;
@@ -29,7 +35,7 @@ const MAX_GAP_MS = 60;
 const CHUNK = 4096;
 
 /** Follow the melody of a voice recording, given as interleaved 16-bit stereo. */
-export function findSungNotes(voice: Int16Array, sampleRate: number, onProgress: (fraction: number) => void = () => {}): SungNote[] {
+export function findMelody(voice: Int16Array, sampleRate: number, onProgress: (fraction: number) => void = () => {}): Melody {
   const core = new DspCore({ sampleRate });
   const frames: VoiceFrame[] = [];
   const length = voice.length / 2;
@@ -42,8 +48,8 @@ export function findSungNotes(voice: Int16Array, sampleRate: number, onProgress:
     );
     if (at / length - reported >= 0.02) onProgress((reported = at / length));
   }
-  const notes = groupNotes(pitchCurve(frames, sampleRate));
-  return markOthers(notes, notes.map((n) => soundOf(n, voice, sampleRate)));
+  const { notes, tuning } = groupNotes(pitchCurve(frames, sampleRate));
+  return { notes: markOthers(notes, notes.map((n) => soundOf(n, voice, sampleRate))), tuning };
 }
 
 interface NoteSound {
@@ -138,7 +144,7 @@ export function pitchCurve(frames: readonly VoiceFrame[], sampleRate: number): {
 }
 
 /** Turn a pitch curve into notes, named on the song's own tuning (few are at exactly A4 = 440 Hz). */
-export function groupNotes(points: readonly { t: number; midi: number }[]): SungNote[] {
+export function groupNotes(points: readonly { t: number; midi: number }[]): Melody {
   const held: { start: number; end: number; pitch: number }[] = [];
   let start = 0;
   let last = 0;
@@ -160,7 +166,7 @@ export function groupNotes(points: readonly { t: number; midi: number }[]): Sung
   }
   finish();
   const tuning = tuningOf(held);
-  return held.map((n) => ({ startMs: Math.round(n.start), endMs: Math.round(n.end), midi: Math.round(n.pitch - tuning) }));
+  return { notes: held.map((n) => ({ startMs: Math.round(n.start), endMs: Math.round(n.end), midi: Math.round(n.pitch - tuning) })), tuning };
 }
 
 /** How clearly the notes must agree on a tuning (0–1) before it is trusted; an unaccompanied singer drifts. */

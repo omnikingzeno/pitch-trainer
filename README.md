@@ -41,6 +41,8 @@ Pick a song from your device and the app separates the singer from the music, ri
 
 - **Can you sing it?** The app finds the song's lowest and highest notes and compares them with your vocal range.
 - **Change the key:** move the music up or down while it plays, or let the app suggest the key that suits you best.
+- **See the melody:** the singer's notes move past as the song plays, in the key you chose. Turn on the microphone and
+  your own voice is drawn over them: green on the right note, orange off it.
 - **Practise:** set the music and the original singer to any volume. Songs you add are kept, ready to open again.
 - **Download:** save the music, the vocals, or the music in your key as WAV files.
 
