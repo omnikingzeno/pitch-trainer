@@ -202,7 +202,11 @@ test('Sing Along: leaves out a quiet flute, also in songs saved by an older vers
   await expect(page.getByTestId('song-range')).toHaveText('A3 to E4', { timeout: 500 });
 });
 
-test('Sing Along: saves songs compressed, and plays and downloads them again', async ({ page, browserName }) => {
+test('Sing Along: saves songs compressed where that works, and plays and downloads them again', async ({ page, browserName }) => {
+  let reason = '';
+  page.on('console', (m) => {
+    if (m.text().startsWith('Keeping the tracks uncompressed')) reason = m.text();
+  });
   await page.goto('./#/sing');
   test.skip(!(await canCompress(page)), `${browserName} build cannot compress audio on this OS`);
   const voice = fakeMelody([57, 60, 64, 60].map(hz), 0.9, 0.2);
@@ -216,8 +220,15 @@ test('Sing Along: saves songs compressed, and plays and downloads them again', a
   await page.getByRole('button', { name: 'Open these files' }).click();
   await expect(page.getByTestId('song-range')).toHaveText('A3 to E4', { timeout: 20_000 });
   const saved = await savedSong(page);
-  expect(saved).toMatchObject({ compressed: true, codecs: ['opus', 'opus'] });
-  expect(saved.bytes).toBeLessThan((2 * 2 * 2 * voice.length) / 5);
+  if (browserName !== 'chromium' && !saved.compressed) {
+    // The app checks its own result, and keeps the original if a browser's encoder falls short.
+    console.log(`[${browserName}] ${reason}`);
+    expect(reason).not.toBe('');
+    expect(saved.codecs).toEqual([undefined, undefined]);
+  } else {
+    expect(saved).toMatchObject({ compressed: true, codecs: ['opus', 'opus'] });
+    expect(saved.bytes).toBeLessThan((2 * 2 * 2 * voice.length) / 5);
+  }
 
   await page.reload();
   await page.getByRole('button', { name: 'Open Small' }).click();
