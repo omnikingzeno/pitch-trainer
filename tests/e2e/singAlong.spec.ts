@@ -14,6 +14,31 @@ function toneHz(samples: ArrayLike<number>, sampleRate: number): number {
   return ((ups.length - 1) * sampleRate) / (ups.at(-1)! - ups[0]);
 }
 
+/** What is stored for the only saved song. */
+const savedSong = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<{ bytes: number; compressed?: boolean; codecs: (string | undefined)[] }>((resolve, reject) => {
+        const request = indexedDB.open('pitch-trainer-songs');
+        request.onsuccess = () => {
+          const tx = request.result.transaction(['songs', 'tracks']);
+          const songs = tx.objectStore('songs').getAll();
+          const tracks = tx.objectStore('tracks').getAll();
+          tx.oncomplete = () => {
+            request.result.close();
+            resolve({ bytes: songs.result[0].bytes, compressed: songs.result[0].compressed, codecs: tracks.result.map((t: { codec?: string }) => t.codec) });
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+      }),
+  );
+
+const canCompress = (page: Page) =>
+  page.evaluate(async () => {
+    if (typeof AudioEncoder === 'undefined') return false;
+    return (await AudioEncoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 })).supported;
+  });
+
 async function downloadWav(page: Page, button: string | RegExp) {
   const waiting = page.waitForEvent('download');
   await page.getByRole('button', { name: button, exact: true }).click();
@@ -177,6 +202,38 @@ test('Sing Along: leaves out a quiet flute, also in songs saved by an older vers
   await expect(page.getByTestId('song-range')).toHaveText('A3 to E4', { timeout: 500 });
 });
 
+test('Sing Along: saves songs compressed, and plays and downloads them again', async ({ page, browserName }) => {
+  await page.goto('./#/sing');
+  test.skip(!(await canCompress(page)), `${browserName} build cannot compress audio on this OS`);
+  const voice = fakeMelody([57, 60, 64, 60].map(hz), 0.9, 0.2);
+  // An A for four seconds, then an E, so that a shift in time shows.
+  const change = Math.round(voice.length / 2);
+  const music = Int16Array.from(voice, (_, i) => Math.round(8000 * Math.sin((2 * Math.PI * (i < change ? 440 : 660) * i) / SR)));
+  const file = (name: string, samples: Int16Array) => ({ name, mimeType: 'audio/wav', buffer: Buffer.from(wavPcm16(samples, SR)) });
+  await page.getByText('Already have separate voice and music files?').click();
+  await page.getByLabel('Vocals file').setInputFiles(file('Small - vocals.wav', voice));
+  await page.getByLabel('Music file').setInputFiles(file('Small - music.wav', music));
+  await page.getByRole('button', { name: 'Open these files' }).click();
+  await expect(page.getByTestId('song-range')).toHaveText('A3 to E4', { timeout: 20_000 });
+  const saved = await savedSong(page);
+  expect(saved).toMatchObject({ compressed: true, codecs: ['opus', 'opus'] });
+  expect(saved.bytes).toBeLessThan((2 * 2 * 2 * voice.length) / 5);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Open Small' }).click();
+  const got = await downloadWav(page, 'Music');
+  expect(got.left.length / got.rate).toBeCloseTo(music.length / SR, 2);
+  const at = Math.round((change / SR) * got.rate);
+  const part = (from: number, to: number) => got.left.subarray(at + from * got.rate, at + to * got.rate);
+  expect(toneHz(part(-1, -0.02), got.rate)).toBeCloseTo(440, 0);
+  expect(toneHz(part(0.02, 1), got.rate)).toBeCloseTo(660, 0);
+  expect((await downloadWav(page, 'Vocals')).left.length).toBe(got.left.length);
+  await page.getByRole('button', { name: '▶ Play' }).click();
+  await expect(page.getByTestId('song-time')).toContainText('0:01 /');
+  await page.getByRole('button', { name: 'Lower the key' }).click();
+  await expect(page.getByTestId('song-time')).toContainText('0:03 /');
+});
+
 test('Sing Along: explains a file it cannot read, and asks for a range when there is none', async ({ page, browserName }) => {
   await page.goto('./#/sing');
   const hasWebAudio = await page.evaluate(() => typeof OfflineAudioContext === 'function');
@@ -220,4 +277,14 @@ test('Sing Along: opens a song saved as Blobs by an older version', async ({ pag
   await page.getByRole('button', { name: 'Open Old Song' }).click();
   await expect(page.getByTestId('song-range')).toHaveText('A3 to C4', { timeout: 20_000 });
   await expect(page.getByRole('button', { name: '▶ Play' })).toBeEnabled();
+
+  // Back in the list, it is made smaller; the notes and everything else stay.
+  await page.getByRole('button', { name: '← All songs' }).click();
+  await expect.poll(async () => (await savedSong(page)).compressed, { timeout: 20_000 }).toBe(true);
+  expect((await savedSong(page)).codecs).toEqual(['opus', 'opus']);
+  await page.reload();
+  await page.getByRole('button', { name: 'Open Old Song' }).click();
+  await expect(page.getByTestId('song-range')).toHaveText('A3 to C4');
+  await page.getByRole('button', { name: '▶ Play' }).click();
+  await expect(page.getByTestId('song-time')).toContainText('0:01 /');
 });

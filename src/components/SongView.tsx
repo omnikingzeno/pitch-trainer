@@ -6,8 +6,8 @@ import { VOICE_RANGE_HIGH_MIDI, VOICE_RANGE_LOW_MIDI } from '../audio/pitchMath'
 import { MAX_KEY_SHIFT, fitSong, suggestKey, verdictOf, type Fit } from '../audio/songFit';
 import { SongPlayer, renderMusic } from '../audio/songPlayer';
 import { dropEnd, leftOut, placesOf, songRange, timePerNote, type NoteRange } from '../audio/songRange';
-import { encodeStereoWav, readStereoWav } from '../audio/stereoWav';
-import { SONG_SAMPLE_RATE } from '../separation/demucs';
+import { encodeStereoWav } from '../audio/stereoWav';
+import { trackRate, trackSamples, trackWav } from '../audio/track';
 import type { SavedSong, SavedTracks } from '../state/songStore';
 import { latestVocalRange, useProgress } from '../state/progressStore';
 import { RangeKeyboard } from './RangeKeyboard';
@@ -18,12 +18,13 @@ const keyName = (n: number) => (n === 0 ? 'Original key' : semitones(n));
 
 /** The whole backing: band and drums together, in the given key. */
 async function musicFile(t: SavedTracks, key: number): Promise<Blob> {
-  if (key !== 0) return encodeStereoWav(await renderMusic(t, SONG_SAMPLE_RATE, key), SONG_SAMPLE_RATE);
-  if (!t.drums) return t.band;
-  const music = await readStereoWav(t.band);
-  const drums = await readStereoWav(t.drums);
+  const rate = trackRate(t.band);
+  if (key !== 0) return encodeStereoWav(await renderMusic(t, key), rate);
+  if (!t.drums) return trackWav(t.band);
+  const music = await trackSamples(t.band);
+  const drums = await trackSamples(t.drums);
   for (let i = 0; i < music.length; i++) music[i] = Math.max(-32767, Math.min(32767, music[i] + drums[i]));
-  return encodeStereoWav(music, SONG_SAMPLE_RATE);
+  return encodeStereoWav(music, rate);
 }
 
 interface Props {
@@ -69,7 +70,7 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
     try {
       if (!player.current) {
         creating.current = true;
-        const p = await SongPlayer.create(tracks, SONG_SAMPLE_RATE);
+        const p = await SongPlayer.create(tracks);
         if (closed.current) return p.dispose();
         p.setMusicVolume(music / 100);
         p.setVoiceVolume(voice / 100);
@@ -203,7 +204,7 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
           >
             Music
           </button>
-          <button className="button" disabled={working !== null} onClick={() => void download('vocals', () => tracks.voice, 'vocals')}>
+          <button className="button" disabled={working !== null} onClick={() => void download('vocals', () => trackWav(tracks.voice), 'vocals')}>
             Vocals
           </button>
           {song.key !== 0 && (

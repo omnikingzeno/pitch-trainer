@@ -35,7 +35,8 @@ const wav = (samples: Int16Array) => encodeStereoWav(samples as Int16Array<Array
 self.onmessage = async ({ data }: MessageEvent<SplitRequest>) => {
   try {
     const tracks = data.type === 'split' ? await split(data.song) : null;
-    const notes = findSungNotes(data.type === 'split' ? tracks!.voice : data.voice, SONG_SAMPLE_RATE, (fraction) => report({ step: 'notes', fraction }));
+    const [voice, sampleRate] = data.type === 'split' ? [tracks!.voice, SONG_SAMPLE_RATE] : [data.voice, data.sampleRate];
+    const notes = findSungNotes(voice, sampleRate, (fraction) => report({ step: 'notes', fraction }));
     // As files, so that the browser can keep them outside the page's memory.
     post({ type: 'done', tracks: tracks && { voice: wav(tracks.voice), drums: wav(tracks.drums), band: wav(tracks.band) }, notes });
   } catch (err) {

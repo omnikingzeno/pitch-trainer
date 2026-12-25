@@ -2,7 +2,9 @@
  * Songs the user has split, kept in this browser (IndexedDB) so they open again
  * without splitting. Details and audio are stored apart, so listing is cheap.
  */
+import type { OpusTrack } from '../audio/opus';
 import type { NoteRange, SungNote } from '../audio/songRange';
+import { trackBytes, type Track } from '../audio/track';
 
 export interface SavedSong {
   id: string;
@@ -18,17 +20,21 @@ export interface SavedSong {
   /** Key the user last practised in, in semitones from the original. */
   key: number;
   bytes: number;
+  /** Whether the tracks were compressed; false if that did not work, missing if not tried yet. */
+  compressed?: boolean;
 }
 
-/** WAV files at SONG_SAMPLE_RATE. */
+/** Either all WAV files or all compressed. */
 export interface SavedTracks {
-  voice: Blob;
-  drums: Blob | null;
-  band: Blob;
+  voice: Track;
+  drums: Track | null;
+  band: Track;
 }
 
-/** Stored as plain bytes, because Safari can refuse to store Blobs. */
-type StoredTrack = ArrayBuffer | Blob;
+export const tracksBytes = (t: SavedTracks) => trackBytes(t.voice) + (t.drums ? trackBytes(t.drums) : 0) + trackBytes(t.band);
+
+/** WAV files are stored as plain bytes, because Safari can refuse to store Blobs. */
+type StoredTrack = ArrayBuffer | Blob | OpusTrack;
 /** Songs saved earlier have all tracks in one record; now each has its own, so that only one is in memory at a time. */
 type OldTracks = { voice: StoredTrack; drums: StoredTrack | null; band: StoredTrack };
 
@@ -78,7 +84,8 @@ export async function saveSong(song: SavedSong, tracks: SavedTracks): Promise<vo
   void navigator.storage?.persist?.().catch(() => false);
   try {
     for (const part of PARTS) {
-      const data = await tracks[part]?.arrayBuffer();
+      const track = tracks[part];
+      const data = track instanceof Blob ? await track.arrayBuffer() : track;
       if (data) await transact('readwrite', (_, t) => void t.put(data, trackKey(song.id, part)));
     }
     await updateSong(song); // last, so that a listed song is always complete
@@ -88,6 +95,19 @@ export async function saveSong(song: SavedSong, tracks: SavedTracks): Promise<vo
   }
 }
 
+/** Put compressed tracks in place of a song's own, all at once. Does nothing if it was deleted meanwhile. */
+export async function replaceTracks(id: string, tracks: SavedTracks): Promise<void> {
+  await transact('readwrite', (s, t) => {
+    const found = s.get(id) as IDBRequest<SavedSong | undefined>;
+    found.onsuccess = () => {
+      if (!found.result) return;
+      for (const part of PARTS) if (tracks[part]) t.put(tracks[part], trackKey(id, part));
+      t.delete(id);
+      s.put({ ...found.result, bytes: tracksBytes(tracks), compressed: true } satisfies SavedSong);
+    };
+  });
+}
+
 export async function updateSong(song: SavedSong): Promise<void> {
   await transact('readwrite', (s) => {
     s.put(song);
@@ -95,7 +115,7 @@ export async function updateSong(song: SavedSong): Promise<void> {
 }
 
 export async function loadTracks(id: string): Promise<SavedTracks | null> {
-  const wav = (x: StoredTrack) => (x instanceof Blob ? x : new Blob([x], { type: 'audio/wav' }));
+  const wav = (x: StoredTrack): Track => (x instanceof ArrayBuffer ? new Blob([x], { type: 'audio/wav' }) : x);
   const old = await transact<OldTracks>('readonly', (_, t) => t.get(id));
   if (old) return { voice: wav(old.voice), drums: old.drums && wav(old.drums), band: wav(old.band) };
   const read = async (part: keyof SavedTracks) => {

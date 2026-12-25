@@ -6,7 +6,7 @@ import type { Backend } from './modelRunner';
 export type SplitRequest =
   | { type: 'split'; song: Int16Array<ArrayBuffer> }
   /** Only find the notes in a voice track that is already separate. */
-  | { type: 'notes'; voice: Int16Array<ArrayBuffer> };
+  | { type: 'notes'; voice: Int16Array<ArrayBuffer>; sampleRate: number };
 
 export type SplitProgress =
   | { step: 'download'; loaded: number; total: number }

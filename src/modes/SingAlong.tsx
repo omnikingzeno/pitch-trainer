@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTime } from '../audio/formatTime';
-import { encodeStereoWav, interleave, readStereoWav } from '../audio/stereoWav';
+import { compressTracks, type CompressJob } from '../audio/compressTracks';
+import { canCompress } from '../audio/opus';
+import { encodeStereoWav, interleave } from '../audio/stereoWav';
 import { NOTES_VERSION, songRange, type SungNote } from '../audio/songRange';
+import { trackRate, trackSamples } from '../audio/track';
 import { SongView } from '../components/SongView';
 import { SONG_SAMPLE_RATE, TRACK_GAIN } from '../separation/demucs';
 import { MODEL_BYTES, MODEL_REPO } from '../separation/modelManifest';
 import type { SplitProgress } from '../separation/protocol';
 import { CancelledError, startSplitJob, type SplitJob } from '../separation/separate';
-import { deleteSong, listSongs, loadTracks, saveSong, updateSong, type SavedSong, type SavedTracks } from '../state/songStore';
+import { deleteSong, listSongs, loadTracks, replaceTracks, saveSong, tracksBytes, updateSong, type SavedSong, type SavedTracks } from '../state/songStore';
 
 /** Longer recordings need more memory than most devices can spare. */
 const MAX_SONG_MINUTES = 12;
@@ -34,7 +37,10 @@ async function decode(file: File, gain = 1): Promise<Int16Array<ArrayBuffer>> {
 
 const secondsOf = (samples: Int16Array) => samples.length / 2 / SONG_SAMPLE_RATE;
 
-function describe(p: SplitProgress, etaSec: number | null): string {
+/** Saving comes after the splitter's own steps. */
+type Progress = SplitProgress | { step: 'save'; fraction: number };
+
+function describe(p: Progress, etaSec: number | null): string {
   switch (p.step) {
     case 'download':
       return `Downloading the song splitter, first time only: ${Math.round(p.loaded / MB)} of ${Math.round(p.total / MB)} MB`;
@@ -44,10 +50,12 @@ function describe(p: SplitProgress, etaSec: number | null): string {
       return `Splitting part ${Math.min(p.done + 1, p.total)} of ${p.total}${etaSec === null ? '' : etaSec < 60 ? ', less than a minute left' : `, about ${Math.round(etaSec / 60)} min left`}`;
     case 'notes':
       return 'Finding the notes in the song…';
+    case 'save':
+      return 'Saving the song…';
   }
 }
 
-function fractionOf(p: SplitProgress): number | undefined {
+function fractionOf(p: Progress): number | undefined {
   switch (p.step) {
     case 'download':
       return p.loaded / p.total;
@@ -56,6 +64,7 @@ function fractionOf(p: SplitProgress): number | undefined {
     case 'split':
       return p.done / p.total;
     case 'notes':
+    case 'save':
       return p.fraction;
   }
 }
@@ -69,14 +78,16 @@ export function SingAlong() {
   const [songs, setSongs] = useState<SavedSong[] | null>(null);
   const [open, setOpen] = useState<OpenSong | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [progress, setProgress] = useState<SplitProgress | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
   const [etaSec, setEtaSec] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [voiceFile, setVoiceFile] = useState<File | null>(null);
   const [musicFile, setMusicFile] = useState<File | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
-  const job = useRef<SplitJob | null>(null);
+  /** The saved song being made smaller. */
+  const [shrinking, setShrinking] = useState<string | null>(null);
+  const job = useRef<SplitJob | CompressJob | null>(null);
   /** Finds the notes of an already saved song again. */
   const recheck = useRef<SplitJob | null>(null);
   const openSong = useRef<SavedSong | null>(null);
@@ -106,6 +117,33 @@ export function SingAlong() {
     [],
   );
 
+  // Songs saved before tracks were compressed get smaller while nothing else is going on.
+  const unshrunk = busy || open ? undefined : songs?.find((s) => s.compressed === undefined);
+  const unshrunkId = unshrunk?.id;
+  useEffect(() => {
+    if (!unshrunkId) return;
+    let work: CompressJob | null = null;
+    let stopped = false;
+    const shrink = async () => {
+      const tracks = (await canCompress()) ? await loadTracks(unshrunkId) : null;
+      if (!tracks || stopped) return;
+      setShrinking(unshrunkId);
+      work = compressTracks(tracks);
+      const smaller = await work.result;
+      if (stopped) return;
+      if (smaller) await replaceTracks(unshrunkId, smaller);
+      const saved = (await listSongs()).map((s) => (s.id === unshrunkId ? { ...s, compressed: smaller !== null } : s));
+      if (!stopped) setSongs(saved);
+    };
+    void shrink()
+      .catch(() => undefined) // stays as it was
+      .finally(() => setShrinking((id) => (id === unshrunkId ? null : id)));
+    return () => {
+      stopped = true;
+      work?.cancel();
+    };
+  }, [unshrunkId]);
+
   const onProgress = (p: SplitProgress) => {
     setProgress(p);
     if (p.step !== 'split') return setEtaSec(null);
@@ -121,8 +159,14 @@ export function SingAlong() {
     setEtaSec(null);
     try {
       const made = await work();
+      setProgress({ step: 'save', fraction: 0 });
+      setEtaSec(null);
+      const saving = (job.current = compressTracks(made.tracks, (fraction) => setProgress({ step: 'save', fraction })));
+      const smaller = await saving.result;
+      const kept = smaller ?? made.tracks;
+      made.song = { ...made.song, bytes: tracksBytes(kept), compressed: smaller !== null };
       try {
-        await saveSong(made.song, made.tracks);
+        await saveSong(made.song, kept);
       } catch {
         setMessage('There was not enough space to save this song in the app. Download the tracks below to keep them.');
       }
@@ -149,7 +193,7 @@ export function SingAlong() {
       range: songRange(notes),
       rangeCorrected: false,
       key: 0,
-      bytes: tracks.voice.size + (tracks.drums?.size ?? 0) + tracks.band.size,
+      bytes: tracksBytes(tracks),
     },
     tracks,
   });
@@ -158,8 +202,8 @@ export function SingAlong() {
     run(file.name, async () => {
       const song = await decode(file, TRACK_GAIN);
       const seconds = secondsOf(song);
-      job.current = startSplitJob({ type: 'split', song }, onProgress);
-      const { tracks, notes } = await job.current.result;
+      const work = (job.current = startSplitJob({ type: 'split', song }, onProgress));
+      const { tracks, notes } = await work.result;
       return makeSong(titleOf(file), seconds, notes, tracks!);
     });
 
@@ -172,8 +216,8 @@ export function SingAlong() {
       const voice = await decode(voiceTrack);
       if (Math.abs(secondsOf(voice) - seconds) > 2) throw new Error('These two files have different lengths, so they are probably not from the same song.');
       const tracks: SavedTracks = { voice: encodeStereoWav(voice, SONG_SAMPLE_RATE), drums: null, band };
-      job.current = startSplitJob({ type: 'notes', voice }, onProgress);
-      const { notes } = await job.current.result;
+      const work = (job.current = startSplitJob({ type: 'notes', voice, sampleRate: SONG_SAMPLE_RATE }, onProgress));
+      const { notes } = await work.result;
       return makeSong(titleOf(musicTrack), seconds, notes, tracks);
     });
 
@@ -192,9 +236,9 @@ export function SingAlong() {
     recheck.current?.cancel();
     setChecking(id);
     try {
-      const voice = await readStereoWav(tracks.voice);
+      const voice = await trackSamples(tracks.voice);
       if (openSong.current?.id !== id) return;
-      const work = (recheck.current = startSplitJob({ type: 'notes', voice }, () => {}));
+      const work = (recheck.current = startSplitJob({ type: 'notes', voice, sampleRate: trackRate(tracks.voice) }, () => {}));
       const { notes } = await work.result;
       const song = openSong.current; // with any changes made meanwhile
       if (song?.id === id) change({ ...song, notes, notesVersion: NOTES_VERSION, range: song.rangeCorrected ? song.range : songRange(notes) });
@@ -333,7 +377,8 @@ export function SingAlong() {
                   <strong>{s.title}</strong>
                   <br />
                   <small className="muted">
-                    {formatTime(s.seconds)} · {Math.round(s.bytes / MB)} MB on this device
+                    {formatTime(s.seconds)} · {Math.max(1, Math.round(s.bytes / MB))} MB on this device
+                    {shrinking === s.id && ' · making it smaller…'}
                   </small>
                 </div>
                 <div className="song-list-actions">

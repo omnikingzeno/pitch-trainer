@@ -16,7 +16,8 @@
 import createStretch, { type StretchNode } from 'signalsmith-stretch';
 import stretchUrl from 'signalsmith-stretch?url';
 import type { SavedTracks } from '../state/songStore';
-import { decodeStereoWav, framesInWav, interleave } from './stereoWav';
+import { interleave } from './stereoWav';
+import { readTrack, trackFrames, trackRate, type Track } from './track';
 
 /** Seconds of audio per read, and how far ahead of playback to read. */
 const CHUNK_SEC = 4;
@@ -108,13 +109,13 @@ export class SongPlayer {
     private readonly singer: KeyShifter,
     private readonly drums: DelayNode,
   ) {
-    this.duration = framesInWav(tracks.band) / ctx.sampleRate;
+    this.duration = trackFrames(tracks.band) / ctx.sampleRate;
   }
 
   /** Call from a tap or click. */
-  static async create(tracks: SavedTracks, sampleRate: number): Promise<SongPlayer> {
-    // At the files' own rate, chunks line up to the sample.
-    const ctx = new AudioContext({ sampleRate });
+  static async create(tracks: SavedTracks): Promise<SongPlayer> {
+    // At the tracks' own rate, chunks line up to the sample.
+    const ctx = new AudioContext({ sampleRate: trackRate(tracks.band) });
     void ctx.resume();
     try {
       return await SongPlayer.connect(ctx, tracks);
@@ -199,8 +200,8 @@ export class SongPlayer {
     const take = ++this.take;
     const { ctx, tracks } = this;
     const rate = ctx.sampleRate;
-    const total = framesInWav(tracks.band);
-    const inputs: [Blob, AudioNode][] = [
+    const total = trackFrames(tracks.band);
+    const inputs: [Track, AudioNode][] = [
       [tracks.band, this.band.input],
       [tracks.voice, this.singer.input],
     ];
@@ -217,7 +218,7 @@ export class SongPlayer {
           const heardUpTo = this.startedAt === null ? 0 : ctx.currentTime - this.startedAt;
           if ((next - from) / rate > heardUpTo + AHEAD_SEC) break;
           const frames = Math.min(CHUNK_SEC * rate, total - next);
-          const buffers = await Promise.all(inputs.map(([file]) => decodeStereoWav(file, rate, next, frames)));
+          const buffers = await Promise.all(inputs.map(([file]) => readTrack(file, next, frames)));
           if (take !== this.take) return;
           // On a whole sample, so that every chunk starts on one too.
           this.startedAt ??= Math.ceil((ctx.currentTime + 0.05) * rate) / rate;
@@ -270,14 +271,15 @@ export class SongPlayer {
 }
 
 /** The music (without the voice) in another key, as interleaved 16-bit stereo. */
-export async function renderMusic(tracks: Pick<SavedTracks, 'band' | 'drums'>, rate: number, semitones: number): Promise<Int16Array<ArrayBuffer>> {
-  const length = framesInWav(tracks.band);
+export async function renderMusic(tracks: Pick<SavedTracks, 'band' | 'drums'>, semitones: number): Promise<Int16Array<ArrayBuffer>> {
+  const rate = trackRate(tracks.band);
+  const length = trackFrames(tracks.band);
   // One extra second holds the shifter's delay, which is cut off again below.
   const ctx = new OfflineAudioContext(2, length + rate, rate);
   const shifter = await KeyShifter.create(ctx, ctx.destination, false);
   await shifter.setKey(semitones, true);
-  const start = async (file: Blob, to: AudioNode) => {
-    const source = new AudioBufferSourceNode(ctx, { buffer: await decodeStereoWav(file, rate) });
+  const start = async (file: Track, to: AudioNode) => {
+    const source = new AudioBufferSourceNode(ctx, { buffer: await readTrack(file) });
     source.connect(to);
     source.start(0);
   };
