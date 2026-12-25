@@ -20,7 +20,11 @@ async function downloadWav(page: Page, button: string | RegExp) {
   const download = await waiting;
   const file = await readFile((await download.path())!);
   const samples = new Int16Array(file.buffer.slice(file.byteOffset + 44, file.byteOffset + file.length));
-  return { name: download.suggestedFilename(), rate: file.readUInt32LE(24), left: samples.filter((_, i) => i % 2 === 0) };
+  return {
+    name: download.suggestedFilename().replaceAll('_', ' '), // WebKit on Linux writes spaces as underscores
+    rate: file.readUInt32LE(24),
+    left: samples.filter((_, i) => i % 2 === 0),
+  };
 }
 
 test('Sing Along: compares a song with your range, changes key while playing, downloads and saves', async ({ page, browserName }) => {
@@ -152,6 +156,7 @@ test('Sing Along: leaves out a quiet flute, also in songs saved by an older vers
         const request = indexedDB.open('pitch-trainer-songs');
         request.onsuccess = () => {
           const tx = request.result.transaction('songs', 'readwrite');
+          tx.onabort = () => reject(tx.error ?? new Error('No saved song to change.'));
           const songs = tx.objectStore('songs');
           const all = songs.getAll();
           all.onsuccess = () => {
@@ -187,4 +192,32 @@ test('Sing Along: explains a file it cannot read, and asks for a range when ther
   await page.getByRole('button', { name: 'Open these files' }).click();
   await expect(page.getByTestId('song-range')).toHaveText('A3 to C4', { timeout: 20_000 });
   await expect(page.getByRole('link', { name: 'Find your vocal range' })).toBeVisible();
+});
+
+test('Sing Along: opens a song saved as Blobs by an older version', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only browsers that could store Blobs have such songs');
+  await page.goto('./#/sing');
+  await expect(page.getByRole('heading', { level: 1, name: 'Sing Along' })).toBeVisible();
+  // As the app stores them: stereo at 44.1 kHz.
+  const mono = fakeMelody([57, 60].map((m) => (hz(m) * SR) / 44100), 0.9, 0.2);
+  const bytes = [...wavPcm16(Int16Array.from({ length: mono.length * 2 }, (_, i) => mono[i >> 1]), 44100)];
+  await page.evaluate(
+    (wav) =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('pitch-trainer-songs');
+        request.onsuccess = () => {
+          const tx = request.result.transaction(['songs', 'tracks'], 'readwrite');
+          const blob = new Blob([new Uint8Array(wav)], { type: 'audio/wav' });
+          tx.objectStore('tracks').put({ voice: blob, drums: null, band: blob }, 'old');
+          tx.objectStore('songs').put({ id: 'old', title: 'Old Song', addedAt: '2026-12-01T00:00:00.000Z', seconds: 2, notes: [], range: null, rangeCorrected: false, key: 0, bytes: 1 });
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+        };
+      }),
+    bytes,
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'Open Old Song' }).click();
+  await expect(page.getByTestId('song-range')).toHaveText('A3 to C4', { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: '▶ Play' })).toBeEnabled();
 });

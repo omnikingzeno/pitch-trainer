@@ -27,6 +27,9 @@ export interface SavedTracks {
   band: Blob;
 }
 
+/** Stored as plain bytes, because Safari can refuse to store Blobs. Songs saved earlier may still hold Blobs. */
+type StoredTracks = { [K in keyof SavedTracks]: ArrayBuffer | SavedTracks[K] };
+
 const DB_NAME = 'pitch-trainer-songs';
 const SONGS = 'songs';
 const TRACKS = 'tracks';
@@ -68,9 +71,14 @@ export async function listSongs(): Promise<SavedSong[]> {
 export async function saveSong(song: SavedSong, tracks: SavedTracks): Promise<void> {
   // Ask the browser not to clear these when space runs low; it may say no.
   void navigator.storage?.persist?.().catch(() => false);
+  const stored: StoredTracks = {
+    voice: await tracks.voice.arrayBuffer(),
+    drums: tracks.drums && (await tracks.drums.arrayBuffer()),
+    band: await tracks.band.arrayBuffer(),
+  };
   await transact('readwrite', (s, t) => {
     s.put(song);
-    t.put(tracks, song.id);
+    t.put(stored, song.id);
   });
 }
 
@@ -81,7 +89,10 @@ export async function updateSong(song: SavedSong): Promise<void> {
 }
 
 export async function loadTracks(id: string): Promise<SavedTracks | null> {
-  return (await transact<SavedTracks>('readonly', (_, t) => t.get(id))) ?? null;
+  const stored = await transact<StoredTracks>('readonly', (_, t) => t.get(id));
+  if (!stored) return null;
+  const wav = (x: ArrayBuffer | Blob) => (x instanceof Blob ? x : new Blob([x], { type: 'audio/wav' }));
+  return { voice: wav(stored.voice), drums: stored.drums && wav(stored.drums), band: wav(stored.band) };
 }
 
 export async function deleteSong(id: string): Promise<void> {

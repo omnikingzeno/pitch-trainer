@@ -16,7 +16,7 @@ const MB = 1e6;
 const titleOf = (file: File) =>
   file.name
     .replace(/\.[^.]+$/, '')
-    .replace(/ - (vocals|music( \(key .*\))?)( \(\d+\))?$/i, '')
+    .replace(/[ _]-[ _](vocals|music([ _]\(key.*\))?)([ _]?\(\d+\))?$/i, '')
     .slice(0, 120) || 'Untitled song';
 
 async function decode(file: File): Promise<AudioBuffer> {
