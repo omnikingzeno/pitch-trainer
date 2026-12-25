@@ -430,12 +430,20 @@ summary {
   }
 
   .topnav-links {
+    flex-wrap: wrap;
+    gap: 0;
     width: 100%;
     justify-content: space-between;
   }
 
   .topnav a {
-    padding: 6px 8px;
+    padding: 6px;
+  }
+}
+
+@media (max-width: 400px) {
+  .topnav-links {
+    font-size: 0.9rem;
   }
 }
 
