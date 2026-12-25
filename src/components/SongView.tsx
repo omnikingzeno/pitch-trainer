@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { resumeAudio } from '../audio/audioContext';
 import { downloadBlob } from '../audio/debugCapture';
 import { formatTime } from '../audio/formatTime';
 import { formatMidi, type NoteFormat } from '../audio/notation';
 import { VOICE_RANGE_HIGH_MIDI, VOICE_RANGE_LOW_MIDI } from '../audio/pitchMath';
 import { MAX_KEY_SHIFT, fitSong, suggestKey, verdictOf, type Fit } from '../audio/songFit';
-import { SongPlayer, renderMusic, type SongTracks } from '../audio/songPlayer';
+import { SongPlayer, renderMusic } from '../audio/songPlayer';
 import { dropEnd, leftOut, placesOf, songRange, timePerNote, type NoteRange } from '../audio/songRange';
-import { decodeStereoWav, encodeStereoWav, interleave } from '../audio/stereoWav';
+import { encodeStereoWav, readStereoWav } from '../audio/stereoWav';
 import { SONG_SAMPLE_RATE } from '../separation/demucs';
 import type { SavedSong, SavedTracks } from '../state/songStore';
 import { latestVocalRange, useProgress } from '../state/progressStore';
@@ -17,23 +16,14 @@ const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 const semitones = (n: number) => `${signed(n)} semitone${Math.abs(n) === 1 ? '' : 's'}`;
 const keyName = (n: number) => (n === 0 ? 'Original key' : semitones(n));
 
-async function decodeTracks(t: SavedTracks): Promise<SongTracks> {
-  const read = (wav: Blob) => decodeStereoWav(wav, SONG_SAMPLE_RATE);
-  return { voice: await read(t.voice), drums: t.drums && (await read(t.drums)), band: await read(t.band) };
-}
-
 /** The whole backing: band and drums together, in the given key. */
-async function musicFile(t: SongTracks, key: number): Promise<Blob> {
-  let [left, right] = [t.band.getChannelData(0), t.band.getChannelData(1)];
-  if (key !== 0) {
-    const shifted = await renderMusic(t, key);
-    [left, right] = [shifted.getChannelData(0), shifted.getChannelData(1)];
-  } else if (t.drums) {
-    const [l, r] = [t.drums.getChannelData(0), t.drums.getChannelData(1)];
-    left = left.map((x, i) => x + l[i]);
-    right = right.map((x, i) => x + r[i]);
-  }
-  return encodeStereoWav(interleave(left, right), SONG_SAMPLE_RATE);
+async function musicFile(t: SavedTracks, key: number): Promise<Blob> {
+  if (key !== 0) return encodeStereoWav(await renderMusic(t, SONG_SAMPLE_RATE, key), SONG_SAMPLE_RATE);
+  if (!t.drums) return t.band;
+  const music = await readStereoWav(t.band);
+  const drums = await readStereoWav(t.drums);
+  for (let i = 0; i < music.length; i++) music[i] = Math.max(-32767, Math.min(32767, music[i] + drums[i]));
+  return encodeStereoWav(music, SONG_SAMPLE_RATE);
 }
 
 interface Props {
@@ -49,7 +39,6 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
   const progress = useProgress();
   const { notation, saPc } = progress.settings.general;
   const fmt: NoteFormat = { notation, saPc };
-  const [audio, setAudio] = useState<SongTracks | null>(null);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [music, setMusic] = useState(100);
@@ -59,14 +48,11 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
   const player = useRef<SongPlayer | null>(null);
   const creating = useRef(false);
 
+  const closed = useRef(false);
   useEffect(() => {
-    let gone = false;
-    decodeTracks(tracks).then(
-      (t) => !gone && setAudio(t),
-      () => !gone && setMessage('This song could not be opened. The device may be low on memory.'),
-    );
+    closed.current = false;
     return () => {
-      gone = true;
+      closed.current = true;
       player.current?.dispose();
       player.current = null;
     };
@@ -79,12 +65,12 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
   }, [playing]);
 
   const withPlayer = async (use: (p: SongPlayer) => void) => {
-    if (!audio || creating.current) return;
+    if (creating.current) return;
     try {
-      const ctx = await resumeAudio(); // must follow a tap or click
       if (!player.current) {
         creating.current = true;
-        const p = await SongPlayer.create(ctx, audio);
+        const p = await SongPlayer.create(tracks, SONG_SAMPLE_RATE);
+        if (closed.current) return p.dispose();
         p.setMusicVolume(music / 100);
         p.setVoiceVolume(voice / 100);
         await p.setKey(song.key);
@@ -151,8 +137,8 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
 
       <section className="card" aria-label="Player">
         <div className="song-transport">
-          <button className="button primary" onClick={() => void togglePlay()} disabled={!audio}>
-            {!audio ? 'Opening…' : playing ? '⏸ Pause' : '▶ Play'}
+          <button className="button primary" onClick={() => void togglePlay()}>
+            {playing ? '⏸ Pause' : '▶ Play'}
           </button>
           <input
             type="range"
@@ -212,8 +198,8 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
         <div className="actions">
           <button
             className="button"
-            disabled={!audio || working !== null}
-            onClick={() => void download('music', () => musicFile(audio!, 0), 'music')}
+            disabled={working !== null}
+            onClick={() => void download('music', () => musicFile(tracks, 0), 'music')}
           >
             Music
           </button>
@@ -223,8 +209,8 @@ export function SongView({ song, tracks, checking, onChange, onClose }: Props) {
           {song.key !== 0 && (
             <button
               className="button"
-              disabled={!audio || working !== null}
-              onClick={() => void download('shifted', () => musicFile(audio!, song.key), `music (key ${song.key > 0 ? '+' : ''}${song.key})`)}
+              disabled={working !== null}
+              onClick={() => void download('shifted', () => musicFile(tracks, song.key), `music (key ${song.key > 0 ? '+' : ''}${song.key})`)}
             >
               {working === 'shifted' ? 'Making the file…' : `Music in your key (${signed(song.key)})`}
             </button>

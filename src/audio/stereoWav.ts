@@ -23,13 +23,21 @@ export function encodeStereoWav(interleaved: Int16Array<ArrayBuffer>, sampleRate
   return new Blob([header, interleaved], { type: 'audio/wav' });
 }
 
-/** Read back a file made by encodeStereoWav. */
-export async function decodeStereoWav(wav: Blob, sampleRate: number): Promise<AudioBuffer> {
-  const samples = new Int16Array(await wav.slice(HEADER_BYTES).arrayBuffer());
+/** Samples of a file made by encodeStereoWav, interleaved; all of them, or `frames` from `start`. */
+export async function readStereoWav(wav: Blob, start = 0, frames = Infinity): Promise<Int16Array<ArrayBuffer>> {
+  const from = HEADER_BYTES + start * 4;
+  return new Int16Array(await wav.slice(from, Math.min(wav.size, from + frames * 4)).arrayBuffer());
+}
+
+export const framesInWav = (wav: Blob) => Math.max(0, Math.floor((wav.size - HEADER_BYTES) / 4));
+
+/** The same as a playable buffer. */
+export async function decodeStereoWav(wav: Blob, sampleRate: number, start = 0, frames = Infinity): Promise<AudioBuffer> {
+  const samples = await readStereoWav(wav, start, frames);
   const buffer = new AudioBuffer({ length: Math.max(1, samples.length / 2), numberOfChannels: 2, sampleRate });
   for (let c = 0; c < 2; c++) {
     const out = buffer.getChannelData(c);
-    for (let i = 0; i < out.length; i++) out[i] = samples[2 * i + c] / 32767;
+    for (let i = 0; 2 * i < samples.length; i++) out[i] = samples[2 * i + c] / 32767;
   }
   return buffer;
 }

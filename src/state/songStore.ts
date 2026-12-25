@@ -27,8 +27,13 @@ export interface SavedTracks {
   band: Blob;
 }
 
-/** Stored as plain bytes, because Safari can refuse to store Blobs. Songs saved earlier may still hold Blobs. */
-type StoredTracks = { [K in keyof SavedTracks]: ArrayBuffer | SavedTracks[K] };
+/** Stored as plain bytes, because Safari can refuse to store Blobs. */
+type StoredTrack = ArrayBuffer | Blob;
+/** Songs saved earlier have all tracks in one record; now each has its own, so that only one is in memory at a time. */
+type OldTracks = { voice: StoredTrack; drums: StoredTrack | null; band: StoredTrack };
+
+const PARTS = ['voice', 'drums', 'band'] as const;
+const trackKey = (id: string, part: keyof SavedTracks) => `${id}/${part}`;
 
 const DB_NAME = 'pitch-trainer-songs';
 const SONGS = 'songs';
@@ -71,15 +76,16 @@ export async function listSongs(): Promise<SavedSong[]> {
 export async function saveSong(song: SavedSong, tracks: SavedTracks): Promise<void> {
   // Ask the browser not to clear these when space runs low; it may say no.
   void navigator.storage?.persist?.().catch(() => false);
-  const stored: StoredTracks = {
-    voice: await tracks.voice.arrayBuffer(),
-    drums: tracks.drums && (await tracks.drums.arrayBuffer()),
-    band: await tracks.band.arrayBuffer(),
-  };
-  await transact('readwrite', (s, t) => {
-    s.put(song);
-    t.put(stored, song.id);
-  });
+  try {
+    for (const part of PARTS) {
+      const data = await tracks[part]?.arrayBuffer();
+      if (data) await transact('readwrite', (_, t) => void t.put(data, trackKey(song.id, part)));
+    }
+    await updateSong(song); // last, so that a listed song is always complete
+  } catch (err) {
+    await deleteSong(song.id).catch(() => undefined);
+    throw err;
+  }
 }
 
 export async function updateSong(song: SavedSong): Promise<void> {
@@ -89,15 +95,21 @@ export async function updateSong(song: SavedSong): Promise<void> {
 }
 
 export async function loadTracks(id: string): Promise<SavedTracks | null> {
-  const stored = await transact<StoredTracks>('readonly', (_, t) => t.get(id));
-  if (!stored) return null;
-  const wav = (x: ArrayBuffer | Blob) => (x instanceof Blob ? x : new Blob([x], { type: 'audio/wav' }));
-  return { voice: wav(stored.voice), drums: stored.drums && wav(stored.drums), band: wav(stored.band) };
+  const wav = (x: StoredTrack) => (x instanceof Blob ? x : new Blob([x], { type: 'audio/wav' }));
+  const old = await transact<OldTracks>('readonly', (_, t) => t.get(id));
+  if (old) return { voice: wav(old.voice), drums: old.drums && wav(old.drums), band: wav(old.band) };
+  const read = async (part: keyof SavedTracks) => {
+    const data = await transact<StoredTrack>('readonly', (_, t) => t.get(trackKey(id, part)));
+    return data ? wav(data) : null;
+  };
+  const [voice, drums, band] = [await read('voice'), await read('drums'), await read('band')];
+  return voice && band ? { voice, drums, band } : null;
 }
 
 export async function deleteSong(id: string): Promise<void> {
   await transact('readwrite', (s, t) => {
     s.delete(id);
     t.delete(id);
+    for (const part of PARTS) t.delete(trackKey(id, part));
   });
 }

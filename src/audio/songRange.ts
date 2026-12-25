@@ -28,21 +28,22 @@ const NOTE_SPREAD_SEMITONES = 0.8;
 const MAX_GAP_MS = 60;
 const CHUNK = 4096;
 
-/** Follow the melody of a stereo voice recording. */
-export function findSungNotes([left, right]: readonly [Float32Array, Float32Array], sampleRate: number, onProgress: (fraction: number) => void = () => {}): SungNote[] {
+/** Follow the melody of a voice recording, given as interleaved 16-bit stereo. */
+export function findSungNotes(voice: Int16Array, sampleRate: number, onProgress: (fraction: number) => void = () => {}): SungNote[] {
   const core = new DspCore({ sampleRate });
   const frames: VoiceFrame[] = [];
+  const length = voice.length / 2;
   let reported = 0;
-  for (let at = 0; at < left.length; at += CHUNK) {
-    const mono = left.slice(at, at + CHUNK);
-    for (let i = 0; i < mono.length; i++) mono[i] = (mono[i] + right[at + i]) / 2;
+  for (let at = 0; at < length; at += CHUNK) {
+    const mono = new Float32Array(Math.min(CHUNK, length - at));
+    for (let i = 0; i < mono.length; i++) mono[i] = (voice[2 * (at + i)] + voice[2 * (at + i) + 1]) / (2 * 32767);
     core.process(mono, at, ({ timestampMs, windowMs, hopSize, frequencyHz, clarity, rms }) =>
       frames.push({ timestampMs, windowMs, hopSize, frequencyHz, clarity, rms }),
     );
-    if (at / left.length - reported >= 0.02) onProgress((reported = at / left.length));
+    if (at / length - reported >= 0.02) onProgress((reported = at / length));
   }
   const notes = groupNotes(pitchCurve(frames, sampleRate));
-  return markOthers(notes, notes.map((n) => soundOf(n, left, right, sampleRate)));
+  return markOthers(notes, notes.map((n) => soundOf(n, voice, sampleRate)));
 }
 
 interface NoteSound {
@@ -52,14 +53,16 @@ interface NoteSound {
   widthDb: number;
 }
 
-function soundOf(note: SungNote, left: Float32Array, right: Float32Array, sampleRate: number): NoteSound {
+function soundOf(note: SungNote, voice: Int16Array, sampleRate: number): NoteSound {
   const from = Math.max(0, Math.round((note.startMs / 1000) * sampleRate));
-  const to = Math.min(left.length, Math.round((note.endMs / 1000) * sampleRate));
+  const to = Math.min(voice.length / 2, Math.round((note.endMs / 1000) * sampleRate));
   let mid = 1e-12;
   let side = 1e-12;
   for (let i = from; i < to; i++) {
-    mid += ((left[i] + right[i]) / 2) ** 2;
-    side += ((left[i] - right[i]) / 2) ** 2;
+    const left = voice[2 * i] / 32767;
+    const right = voice[2 * i + 1] / 32767;
+    mid += ((left + right) / 2) ** 2;
+    side += ((left - right) / 2) ** 2;
   }
   return { db: 10 * Math.log10(mid / Math.max(1, to - from)), widthDb: 10 * Math.log10(side / mid) };
 }

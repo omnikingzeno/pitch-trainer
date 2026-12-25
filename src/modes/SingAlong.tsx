@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTime } from '../audio/formatTime';
-import { decodeStereoWav, encodeStereoWav, interleave } from '../audio/stereoWav';
+import { encodeStereoWav, interleave, readStereoWav } from '../audio/stereoWav';
 import { NOTES_VERSION, songRange, type SungNote } from '../audio/songRange';
 import { SongView } from '../components/SongView';
-import { SONG_SAMPLE_RATE } from '../separation/demucs';
+import { SONG_SAMPLE_RATE, TRACK_GAIN } from '../separation/demucs';
 import { MODEL_BYTES, MODEL_REPO } from '../separation/modelManifest';
 import type { SplitProgress } from '../separation/protocol';
 import { CancelledError, startSplitJob, type SplitJob } from '../separation/separate';
@@ -19,7 +19,8 @@ const titleOf = (file: File) =>
     .replace(/[ _]-[ _](vocals|music([ _]\(key.*\))?)([ _]?\(\d+\))?$/i, '')
     .slice(0, 120) || 'Untitled song';
 
-async function decode(file: File): Promise<AudioBuffer> {
+/** A file as interleaved 16-bit stereo; the much larger decoded audio is not kept. */
+async function decode(file: File, gain = 1): Promise<Int16Array<ArrayBuffer>> {
   let audio: AudioBuffer;
   try {
     audio = await new OfflineAudioContext(2, 1, SONG_SAMPLE_RATE).decodeAudioData(await file.arrayBuffer());
@@ -28,13 +29,10 @@ async function decode(file: File): Promise<AudioBuffer> {
   }
   if (audio.duration < 1) throw new Error(`“${file.name}” is too short.`);
   if (audio.duration > MAX_SONG_MINUTES * 60) throw new Error(`“${file.name}” is longer than ${MAX_SONG_MINUTES} minutes.`);
-  return audio;
+  return interleave(audio.getChannelData(0), audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0), gain);
 }
 
-/** Left and right as copies that can be handed to the worker. */
-function stereoOf(audio: AudioBuffer): [Float32Array, Float32Array] {
-  return [audio.getChannelData(0).slice(), audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0).slice()];
-}
+const secondsOf = (samples: Int16Array) => samples.length / 2 / SONG_SAMPLE_RATE;
 
 function describe(p: SplitProgress, etaSec: number | null): string {
   switch (p.step) {
@@ -158,27 +156,25 @@ export function SingAlong() {
 
   const split = (file: File) =>
     run(file.name, async () => {
-      const audio = await decode(file);
-      job.current = startSplitJob({ type: 'split', song: stereoOf(audio) }, onProgress);
+      const song = await decode(file, TRACK_GAIN);
+      const seconds = secondsOf(song);
+      job.current = startSplitJob({ type: 'split', song }, onProgress);
       const { tracks, notes } = await job.current.result;
-      const wav = (samples: Int16Array) => encodeStereoWav(samples as Int16Array<ArrayBuffer>, SONG_SAMPLE_RATE);
-      return makeSong(titleOf(file), audio.duration, notes, { voice: wav(tracks!.voice), drums: wav(tracks!.drums), band: wav(tracks!.band) });
+      return makeSong(titleOf(file), seconds, notes, tracks!);
     });
 
   const loadSplitFiles = (voiceTrack: File, musicTrack: File) =>
     run(musicTrack.name, async () => {
-      const [voice, music] = await Promise.all([decode(voiceTrack), decode(musicTrack)]);
-      if (Math.abs(voice.duration - music.duration) > 2) throw new Error('These two files have different lengths, so they are probably not from the same song.');
-      const [left, right] = stereoOf(voice);
-      const [musicLeft, musicRight] = stereoOf(music);
-      const tracks: SavedTracks = {
-        voice: encodeStereoWav(interleave(left, right), SONG_SAMPLE_RATE),
-        drums: null,
-        band: encodeStereoWav(interleave(musicLeft, musicRight), SONG_SAMPLE_RATE),
-      };
-      job.current = startSplitJob({ type: 'notes', voice: [left, right] }, onProgress);
+      // One after the other: decoding takes a lot of memory for a moment.
+      const music = await decode(musicTrack);
+      const seconds = secondsOf(music);
+      const band = encodeStereoWav(music, SONG_SAMPLE_RATE);
+      const voice = await decode(voiceTrack);
+      if (Math.abs(secondsOf(voice) - seconds) > 2) throw new Error('These two files have different lengths, so they are probably not from the same song.');
+      const tracks: SavedTracks = { voice: encodeStereoWav(voice, SONG_SAMPLE_RATE), drums: null, band };
+      job.current = startSplitJob({ type: 'notes', voice }, onProgress);
       const { notes } = await job.current.result;
-      return makeSong(titleOf(musicTrack), music.duration, notes, tracks);
+      return makeSong(titleOf(musicTrack), seconds, notes, tracks);
     });
 
   const openSaved = async (song: SavedSong) => {
@@ -196,7 +192,7 @@ export function SingAlong() {
     recheck.current?.cancel();
     setChecking(id);
     try {
-      const voice = stereoOf(await decodeStereoWav(tracks.voice, SONG_SAMPLE_RATE));
+      const voice = await readStereoWav(tracks.voice);
       if (openSong.current?.id !== id) return;
       const work = (recheck.current = startSplitJob({ type: 'notes', voice }, () => {}));
       const { notes } = await work.result;

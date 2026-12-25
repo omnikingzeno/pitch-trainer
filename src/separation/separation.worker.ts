@@ -1,18 +1,18 @@
 import { findSungNotes } from '../audio/songRange';
-import { BadModelOutputError, SONG_SAMPLE_RATE, TRACK_GAIN, partCount, separateSong, type SplitTracks, type Stereo } from './demucs';
+import { encodeStereoWav } from '../audio/stereoWav';
+import { BadModelOutputError, SONG_SAMPLE_RATE, partCount, separateSong, type SplitTracks } from './demucs';
 import { createRunner, loadModelFiles, preferredBackend, type Backend } from './modelRunner';
 import type { SplitProgress, SplitRequest, SplitResponse } from './protocol';
 
-const post = (message: SplitResponse, transfer: Transferable[] = []) =>
-  (self as unknown as { postMessage(m: SplitResponse, t: Transferable[]): void }).postMessage(message, transfer);
+const post = (message: SplitResponse) => (self as unknown as { postMessage(m: SplitResponse): void }).postMessage(message);
 const report = (progress: SplitProgress) => post({ type: 'progress', progress });
 
-async function split(song: Stereo): Promise<SplitTracks> {
+async function split(song: Int16Array): Promise<SplitTracks> {
   const files = await loadModelFiles((loaded, total) => report({ step: 'download', loaded, total }));
   const attempt = async (backend: Backend) => {
     report({ step: 'prepare' });
     const runner = await createRunner(files, backend);
-    report({ step: 'split', done: 0, total: partCount(song[0].length), backend });
+    report({ step: 'split', done: 0, total: partCount(song.length / 2), backend });
     try {
       return await separateSong(song, runner.run, (done, total) => report({ step: 'split', done, total, backend }));
     } finally {
@@ -30,18 +30,14 @@ async function split(song: Stereo): Promise<SplitTracks> {
   }
 }
 
-/** Left and right at the original level, from an interleaved track. */
-function stereoOf(track: Int16Array): Stereo {
-  const side = (offset: number) => Float32Array.from({ length: track.length / 2 }, (_, i) => track[2 * i + offset] / (32767 * TRACK_GAIN));
-  return [side(0), side(1)];
-}
+const wav = (samples: Int16Array) => encodeStereoWav(samples as Int16Array<ArrayBuffer>, SONG_SAMPLE_RATE);
 
 self.onmessage = async ({ data }: MessageEvent<SplitRequest>) => {
   try {
     const tracks = data.type === 'split' ? await split(data.song) : null;
-    const voice = data.type === 'split' ? stereoOf(tracks!.voice) : data.voice;
-    const notes = findSungNotes(voice, SONG_SAMPLE_RATE, (fraction) => report({ step: 'notes', fraction }));
-    post({ type: 'done', tracks, notes }, tracks ? [tracks.voice.buffer, tracks.drums.buffer, tracks.band.buffer] : []);
+    const notes = findSungNotes(data.type === 'split' ? tracks!.voice : data.voice, SONG_SAMPLE_RATE, (fraction) => report({ step: 'notes', fraction }));
+    // As files, so that the browser can keep them outside the page's memory.
+    post({ type: 'done', tracks: tracks && { voice: wav(tracks.voice), drums: wav(tracks.drums), band: wav(tracks.band) }, notes });
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
   }

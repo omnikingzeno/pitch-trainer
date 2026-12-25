@@ -4,6 +4,8 @@
  * song into overlapping parts. Pure functions; the model itself is passed in.
  */
 
+import { freeNow } from './freeNow';
+
 export const SONG_SAMPLE_RATE = 44100;
 /** Samples per part (7.8 s); fixed by the model. */
 export const PART_SAMPLES = 343980;
@@ -208,21 +210,21 @@ function sumsToMix(part: Stereo, waves: readonly Stereo[]): boolean {
   return 10 * Math.log10(signal / (error + 1e-12)) >= MIN_SUM_TO_MIX_DB;
 }
 
-const toInt16 = (x: number) => Math.round(Math.max(-1, Math.min(1, x)) * 32767);
+const toInt16 = (x: number) => Math.round(Math.max(-32767, Math.min(32767, x)));
 
 /**
- * Split a whole song. Only one part's worth of audio is held in floating point,
- * so memory stays close to the size of the finished tracks.
+ * Split a whole song, given like the tracks: interleaved, TRACK_GAIN below the
+ * original. Only one part's worth of audio is held in floating point.
  */
-export async function separateSong(song: Stereo, runModel: RunModel, onPart: (done: number, total: number) => void = () => {}): Promise<SplitTracks> {
-  const length = song[0].length;
+export async function separateSong(song: Int16Array, runModel: RunModel, onPart: (done: number, total: number) => void = () => {}): Promise<SplitTracks> {
+  const length = song.length / 2;
   const total = partCount(length);
 
   // The model expects the whole song at zero mean and unit variance (of its mono sum).
   let sum = 0;
   let squares = 0;
   for (let i = 0; i < length; i++) {
-    const m = (song[0][i] + song[1][i]) / 2;
+    const m = (song[2 * i] + song[2 * i + 1]) / 2;
     sum += m;
     squares += m * m;
   }
@@ -248,7 +250,7 @@ export async function separateSong(song: Stereo, runModel: RunModel, onPart: (do
       for (let i = 0; i < PART_SAMPLES; i++) {
         const j = start - lead + i;
         if (j < 0 || j >= length) continue;
-        const x = (song[c][j] - mean) / std;
+        const x = (song[2 * j + c] - mean) / std;
         part[c][i] = x;
         energy += x * x;
       }
@@ -266,6 +268,8 @@ export async function separateSong(song: Stereo, runModel: RunModel, onPart: (do
       checked = true;
     }
 
+    freeNow(output.freq.buffer, output.time.buffer);
+
     for (let i = 0; i < size; i++) {
       const w = Math.min(i + 1, PART_SAMPLES - i) / (PART_SAMPLES / 2);
       weight[i] += w;
@@ -280,9 +284,9 @@ export async function separateSong(song: Stereo, runModel: RunModel, onPart: (do
         const voice = (pending[c][i] / weight[i]) * std;
         const drums = (pending[2 + c][i] / weight[i]) * std;
         const at = (start + i) * 2 + c;
-        tracks.voice[at] = toInt16(voice * TRACK_GAIN);
-        tracks.drums[at] = toInt16(drums * TRACK_GAIN);
-        tracks.band[at] = toInt16((song[c][start + i] - voice - drums) * TRACK_GAIN);
+        tracks.voice[at] = toInt16(voice);
+        tracks.drums[at] = toInt16(drums);
+        tracks.band[at] = toInt16(song[at] - tracks.voice[at] - tracks.drums[at]);
       }
     }
     for (const a of [...pending, weight]) {

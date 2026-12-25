@@ -3,6 +3,7 @@ import { formatTime } from '../src/audio/formatTime';
 import { midiToHz, noteNameToMidi } from '../src/audio/pitchMath';
 import { fitSong, suggestKey, verdictOf } from '../src/audio/songFit';
 import { dropEnd, findSungNotes, groupNotes, leftOut, markOthers, placesOf, songRange, type SungNote } from '../src/audio/songRange';
+import { interleave } from '../src/audio/stereoWav';
 import { synthVoice } from './helpers/voice';
 
 const m = noteNameToMidi;
@@ -20,7 +21,7 @@ describe('findSungNotes', () => {
     const voice = new Float32Array(parts.length * parts[0].length);
     parts.forEach((p, i) => voice.set(p, i * parts[0].length));
     const fractions: number[] = [];
-    const notes = findSungNotes([voice, voice], SR, (f) => fractions.push(f));
+    const notes = findSungNotes(interleave(voice, voice), SR, (f) => fractions.push(f));
     expect(notes.map((n) => n.midi)).toEqual(seq.map(m));
     notes.forEach((n, i) => {
       const onset = (i * parts[0].length * 1000) / SR + 150;
@@ -31,7 +32,7 @@ describe('findSungNotes', () => {
   });
 
   it('finds nothing in silence', () => {
-    expect(findSungNotes([new Float32Array(44100), new Float32Array(44100)], 44100)).toEqual([]);
+    expect(findSungNotes(new Int16Array(88200), 44100)).toEqual([]);
     expect(songRange([])).toBeNull();
   });
 });
@@ -81,7 +82,7 @@ describe('backing singers and leaked instruments', () => {
     const parts = tones.map((n, i) => synthVoice({ sampleRate: SR, seconds: 0.8, baseHz: midiToHz(m(n)), leadMs: 100 }).map((x) => (i > 4 ? x * 0.3 : x)));
     const voice = new Float32Array(parts.length * parts[0].length);
     parts.forEach((p, i) => voice.set(p, i * parts[0].length));
-    const notes = findSungNotes([voice, voice], SR);
+    const notes = findSungNotes(interleave(voice, voice), SR);
     expect(songRange(notes)).toEqual(range('A3', 'E4'));
     expect(leftOut(notes, range('A3', 'E4'))).toEqual([m('A4'), m('C5')]);
   });

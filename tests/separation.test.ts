@@ -1,3 +1,4 @@
+import { interleave } from '../src/audio/stereoWav';
 import { describe, expect, it } from 'vitest';
 import {
   BINS, BadModelOutputError, PART_SAMPLES, PART_STRIDE, SONG_SAMPLE_RATE, SPEC_FRAMES, SPEC_SIZE, TRACK_GAIN,
@@ -16,6 +17,8 @@ function testSong(seconds: number): Stereo {
     });
   return [make([220, 277.2, 1500]), make([330, 415.3, 3100])];
 }
+/** As songs are handed to the splitter. */
+const stored = ([left, right]: Stereo) => interleave(left, right, TRACK_GAIN);
 const db = (signal: number, error: number) => 10 * Math.log10(signal / (error + 1e-20));
 
 /** Stand-in model: the voice is 60% of the song and drums 30%, via different output branches. */
@@ -58,7 +61,7 @@ describe('separateSong', { timeout: 60_000 }, () => {
   it('rebuilds each track over a song of several overlapping parts', async () => {
     const song = testSong(15);
     const parts: string[] = [];
-    const tracks = await separateSong(song, fakeModel, (done, total) => parts.push(`${done}/${total}`));
+    const tracks = await separateSong(stored(song), fakeModel, (done, total) => parts.push(`${done}/${total}`));
     expect(parts).toEqual(['1/3', '2/3', '3/3']);
     for (const [name, share] of [['voice', 0.6], ['drums', 0.3], ['band', 0.1]] as const) {
       let s = 0;
@@ -80,17 +83,17 @@ describe('separateSong', { timeout: 60_000 }, () => {
   });
 
   it('handles a song shorter than one part, and silence', async () => {
-    const short = await separateSong(testSong(2), fakeModel);
+    const short = await separateSong(stored(testSong(2)), fakeModel);
     expect(short.voice).toHaveLength(2 * 2 * SR);
     expect(short.voice.some((v) => Math.abs(v) > 1000)).toBe(true);
-    const silent = await separateSong([new Float32Array(SR), new Float32Array(SR)], fakeModel);
+    const silent = await separateSong(new Int16Array(2 * SR), fakeModel);
     expect(silent.band.every((v) => v === 0)).toBe(true);
     expect(partCount(1)).toBe(1);
     expect(partCount(PART_STRIDE + 1)).toBe(2);
   });
 
   it('rejects a model whose tracks do not add up to the song, or are not numbers', async () => {
-    const song = testSong(2);
+    const song = stored(testSong(2));
     const wrong: RunModel = async () => ({ freq: new Float32Array(4 * SPEC_SIZE).fill(0.5), time: new Float32Array(8 * PART_SAMPLES) });
     const nan: RunModel = async () => ({ freq: new Float32Array(4 * SPEC_SIZE).fill(NaN), time: new Float32Array(8 * PART_SAMPLES) });
     await expect(separateSong(song, wrong)).rejects.toThrow(BadModelOutputError);
