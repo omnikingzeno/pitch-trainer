@@ -13,6 +13,8 @@ export interface OpusTrack {
   frames: number;
   /** Frames the decoder puts out before the track begins. */
   delay: number;
+  /** Frames in each packet; 960 if missing. */
+  packet?: number;
   /** Bytes in each packet, which `data` holds one after another. */
   sizes: Uint16Array<ArrayBuffer>;
   data: ArrayBuffer;
@@ -20,16 +22,16 @@ export interface OpusTrack {
 
 export const OPUS_RATE = 48000;
 const BITRATE = 160_000;
-const PACKET = 960; // 20 ms
-const PACKET_US = 20_000;
-/** A decoder starting mid-track needs a few packets before it is exact. */
-const WARM_UP_PACKETS = 10;
+/** What is asked for: 20 ms. A browser may choose another length. */
+const PACKET = 960;
+/** A decoder starting mid-track needs a moment (0.2 s) before it is exact. */
+const WARM_UP = 9600;
 /** Silence after the end, longer than any encoder's delay. */
-const TAIL = 6 * PACKET;
+const TAIL = 5760;
 const TIMEOUT_MS = 20_000;
 
 const CONFIG = { codec: 'opus', sampleRate: OPUS_RATE, numberOfChannels: 2 };
-const ENCODER = { ...CONFIG, bitrate: BITRATE, opus: { frameDuration: PACKET_US } } as AudioEncoderConfig;
+const ENCODER = { ...CONFIG, bitrate: BITRATE, opus: { frameDuration: 20_000 } } as AudioEncoderConfig;
 
 type Planar = [Float32Array, Float32Array];
 
@@ -41,6 +43,14 @@ export async function canCompress(): Promise<boolean> {
   }
 }
 
+/** Length of an Opus packet in frames at 48 kHz, from its first bytes (RFC 6716, section 3.1). */
+export function packetFrames(packet: Uint8Array): number {
+  const config = packet[0] >> 3;
+  const frame = config < 12 ? [480, 960, 1920, 2880][config & 3] : config < 16 ? [480, 960][config & 1] : [120, 240, 480, 960][config & 3];
+  const code = packet[0] & 3;
+  return frame * (code === 0 ? 1 : code < 3 ? 2 : packet[1] & 63);
+}
+
 function inTime<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const late = new Promise<never>((_, reject) => {
@@ -50,7 +60,7 @@ function inTime<T>(work: Promise<T>): Promise<T> {
 }
 
 /** Encode `total` frames, asked for one second at a time. */
-async function encode(total: number, read: (start: number, count: number) => Planar): Promise<{ sizes: Uint16Array<ArrayBuffer>; data: ArrayBuffer }> {
+async function encode(total: number, read: (start: number, count: number) => Planar): Promise<Pick<OpusTrack, 'packet' | 'sizes' | 'data'>> {
   const packets: Uint8Array<ArrayBuffer>[] = [];
   let failed: unknown = null;
   const encoder = new AudioEncoder({
@@ -58,7 +68,6 @@ async function encode(total: number, read: (start: number, count: number) => Pla
       const bytes = new Uint8Array(chunk.byteLength);
       chunk.copyTo(bytes);
       packets.push(bytes);
-      if (chunk.duration !== null && chunk.duration !== PACKET_US) failed = new Error('Unexpected packet length.');
     },
     error: (err) => {
       failed = err;
@@ -89,39 +98,37 @@ async function encode(total: number, read: (start: number, count: number) => Pla
   } finally {
     if (encoder.state !== 'closed') encoder.close();
   }
+  const lengths = [...new Set(packets.map(packetFrames))];
+  if (lengths.length !== 1) throw new Error(`Packets of different lengths: ${lengths.join(', ')}.`);
   const data = new Uint8Array(packets.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of packets) {
     data.set(p, at);
     at += p.length;
   }
-  return { sizes: Uint16Array.from(packets, (p) => p.length), data: data.buffer };
+  return { packet: lengths[0], sizes: Uint16Array.from(packets, (p) => p.length), data: data.buffer };
 }
 
 /** `count` frames from `start`; silence beyond the ends. */
 export async function readOpus(track: OpusTrack, start: number, count: number): Promise<Planar> {
-  const { sizes, data } = track;
+  const { packet = PACKET, sizes, data } = track;
   const out: Planar = [new Float32Array(count), new Float32Array(count)];
   const from = start + track.delay;
-  const first = Math.max(0, Math.floor(from / PACKET) - WARM_UP_PACKETS);
-  const last = Math.min(sizes.length, Math.ceil((from + count) / PACKET));
+  const first = Math.max(0, Math.floor((from - WARM_UP) / packet));
+  const last = Math.min(sizes.length, Math.ceil((from + count) / packet));
   if (first >= last) return out;
 
   let failed: unknown = null;
-  /** Position in the decoder's output. */
-  let at = first * PACKET;
+  const heard: Planar[] = [];
   const decoder = new AudioDecoder({
     output: (audio) => {
-      const frames = audio.numberOfFrames;
-      const skip = Math.max(0, from - at);
-      const take = Math.min(frames - skip, from + count - at - skip);
-      if (take > 0) {
-        for (const [c, channel] of out.entries()) {
-          const planeIndex = Math.min(c, audio.numberOfChannels - 1);
-          audio.copyTo(channel.subarray(at + skip - from, at + skip - from + take), { planeIndex, format: 'f32-planar', frameOffset: skip, frameCount: take });
-        }
-      }
-      at += frames;
+      heard.push(
+        out.map((_, c) => {
+          const samples = new Float32Array(audio.numberOfFrames);
+          audio.copyTo(samples, { planeIndex: Math.min(c, audio.numberOfChannels - 1), format: 'f32-planar' });
+          return samples;
+        }) as Planar,
+      );
       audio.close();
     },
     error: (err) => {
@@ -133,7 +140,7 @@ export async function readOpus(track: OpusTrack, start: number, count: number): 
     let offset = 0;
     for (let i = 0; i < first; i++) offset += sizes[i];
     for (let i = first; i < last; i++) {
-      decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: i * PACKET_US, duration: PACKET_US, data: new Uint8Array(data, offset, sizes[i]) }));
+      decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round((i * packet * 1e6) / OPUS_RATE), data: new Uint8Array(data, offset, sizes[i]) }));
       offset += sizes[i];
     }
     await inTime(decoder.flush());
@@ -141,7 +148,18 @@ export async function readOpus(track: OpusTrack, start: number, count: number): 
     if (decoder.state !== 'closed') decoder.close();
   }
   if (failed) throw failed;
-  if (at !== last * PACKET) throw new Error('The browser decoded an unexpected amount of audio.');
+  // Some decoders leave out their first few milliseconds, so count back from the end.
+  const got = heard.reduce((n, [left]) => n + left.length, 0);
+  const missing = (last - first) * packet - got;
+  if (missing < 0 || missing > TAIL) throw new Error(`The browser decoded ${got} frames instead of ${got + missing}.`);
+  let at = first * packet + missing;
+  for (const part of heard) {
+    const frames = part[0].length;
+    const skip = Math.max(0, from - at);
+    const end = Math.min(frames, from + count - at);
+    if (end > skip) for (const [c, channel] of out.entries()) channel.set(part[c].subarray(skip, end), at + skip - from);
+    at += frames;
+  }
   return out;
 }
 
